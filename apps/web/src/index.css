@@ -1,0 +1,120 @@
+@import 'tailwindcss';
+
+:root {
+  --bg: #FAFAF7;
+  --card: #FFFFFF;
+  --line: #E6E4DD;
+  --text: #171715;
+  --muted: #6F6C62;
+  --accent: #2B4C7E;
+  --accent-text: #2B4C7E;
+  --accent-strong: #233E67;
+  --accent-tint: #EDF1F6;
+  --on-accent: #FFFFFF;
+  --code-bg: #F1F0EB;
+  --danger: #A43D32;
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --bg: #131311;
+  --card: #1B1B18;
+  --line: #2C2B26;
+  --text: #F0EFE9;
+  --muted: #A29E92;
+  --accent: #7BA3D6;
+  --accent-text: #9DBDE3;
+  --accent-strong: #7BA3D6;
+  --accent-tint: #222A35;
+  --on-accent: #101318;
+  --code-bg: #24241F;
+  --danger: #DF8A7D;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-strong: var(--accent-strong);
+  --color-on-accent: var(--on-accent);
+  --color-tint: var(--accent-tint);
+  --color-code: var(--code-bg);
+  --color-danger: var(--danger);
+}
+
+@theme {
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC',
+    'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'SFMono-Regular', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular,
+    Menlo, Consolas, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+
+  html {
+    min-height: 100%;
+    background: var(--bg);
+  }
+
+  body {
+    @apply m-0 min-h-dvh overflow-x-clip bg-bg font-sans text-[15px] leading-[1.65] text-text antialiased;
+    caret-color: var(--accent);
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+
+  ::selection {
+    background: var(--accent-tint);
+  }
+
+  input::placeholder {
+    color: var(--muted);
+    opacity: 0.72;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      scroll-behavior: auto !important;
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--card) 72%, transparent), transparent);
+  animation: skeleton-sweep 1.4s infinite;
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
