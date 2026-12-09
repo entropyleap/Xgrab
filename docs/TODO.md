@@ -4,11 +4,11 @@
 
 ## 当前焦点（Active Handoff）
 
-- **阶段锚点**：DESIGN.md 第 5、7、8 节——本轮完成上线前安全小加固：GIF ffmpeg 错误脱敏、上游非媒体 URL 信任边界收紧、Turnstile 重建状态同步、CSP/Permissions-Policy、生产 HTTPS 边缘 HSTS、页脚与 README 联系邮箱
-- **Git 状态**：main；公开仓 `https://github.com/entropyleap/Xgrab`；本轮安全加固改动将随当前 main 发布流程推进
-- **代码断点**：无半成品。`pnpm typecheck`、`pnpm test`（21 文件 97 测试）、`pnpm build` 已通过；本机 Docker daemon 不可用，`docker build` 由 CI 实机验证；本地生产模式浏览器验证了 CSP 下 Turnstile、语言/主题切换重绘、图片/视频/GIF 预览、GIF 转码响应与 375px 页脚零横向溢出
-- **部署状态**：公开实例 `https://tools.37degsi.com/xgrab/` 当前仍待本轮发布；生产 HTTPS 边缘已先补充 HSTS，发布后要复核 CSP、Permissions-Policy、Turnstile、媒体与页脚
-- **下一步第一件事**：提交推送后盯 CI/Deploy，并完成线上安全响应头与功能复核
+- **阶段锚点**：DESIGN.md 第 4、5、7、8 节——上线前安全小加固已经完成并发布：GIF ffmpeg 错误脱敏、上游非媒体 URL 信任边界收紧、Turnstile 重建状态同步、CSP/Permissions-Policy、生产 HTTPS 边缘 HSTS、联系邮箱与 Dependabot 安全更新
+- **Git 状态**：main；公开仓 `https://github.com/entropyleap/Xgrab`；代码发布线为 `8634a1b` + CSP beacon 修正 `7c5e1e0`
+- **代码断点**：无半成品。`pnpm typecheck`、`pnpm test`（21 文件 97 测试）、`pnpm build` 通过；CI 的 `docker build` 通过；本地与公开实例浏览器验证均无 CSP 违规
+- **部署状态**：公开实例 `https://tools.37degsi.com/xgrab/` 已上线本轮版本；线上已复核 HSTS/CSP/Permissions-Policy、公开 `/api/config`、Turnstile 自动放行后的真实推文解析、图片/视频代理下载、GIF 预览与真 GIF 转码、语言/主题切换重绘、375px 页脚零横向溢出
+- **下一步第一件事**：若继续加固，优先评估源站 Cloudflare IP 名单自动刷新与 GitHub branch protection；功能侧再回到 V1.x 候选队列
 
 ## 待办队列
 
