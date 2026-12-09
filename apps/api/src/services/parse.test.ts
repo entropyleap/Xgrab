@@ -129,6 +129,65 @@ describe('tweet normalization', () => {
     expect(media.variants).toHaveLength(1);
   });
 
+  it('canonicalizes upstream tweet URLs and drops untrusted avatars and posters', () => {
+    const tweet = normalizeFxTweet(
+      {
+        code: 200,
+        status: {
+          type: 'status',
+          id: '123',
+          url: 'https://evil.example/phishing',
+          text: 'untrusted metadata',
+          author: { name: 'Example', screen_name: 'example', avatar_url: 'https://evil.example/avatar.jpg' },
+          media: {
+            all: [
+              {
+                type: 'gif',
+                url: 'https://video.twimg.com/tweet_video/example.mp4',
+                thumbnail_url: 'https://evil.example/poster.jpg',
+              },
+            ],
+          },
+        },
+      },
+      '123',
+    );
+
+    expect(tweet.url).toBe('https://x.com/example/status/123');
+    expect(tweet.author.avatarUrl).toBeUndefined();
+    const media = tweet.media[0];
+    if (!media || media.kind !== 'gif') throw new Error('expected gif media');
+    expect(media.posterUrl).toBeUndefined();
+  });
+
+  it('keeps only exact HTTPS pbs.twimg.com avatar URLs', () => {
+    function avatarFor(avatarUrl: string) {
+      return normalizeFxTweet(
+        {
+          code: 200,
+          status: {
+            type: 'status',
+            id: '123',
+            author: { screen_name: 'example', avatar_url: avatarUrl },
+            media: { all: [] },
+          },
+        },
+        '123',
+      ).author.avatarUrl;
+    }
+
+    expect(avatarFor('https://pbs.twimg.com/profile_images/example.jpg')).toBe('https://pbs.twimg.com/profile_images/example.jpg');
+    for (const url of [
+      'http://pbs.twimg.com/profile_images/example.jpg',
+      'https://sub.pbs.twimg.com/profile_images/example.jpg',
+      'https://pbs.twimg.com.evil.example/profile_images/example.jpg',
+      'https://user@pbs.twimg.com/profile_images/example.jpg',
+      'https://pbs.twimg.com:444/profile_images/example.jpg',
+    ]) {
+      expect(avatarFor(url)).toBeUndefined();
+    }
+  });
+
   it('falls back from syndication to FxTwitter when the primary source fails', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);

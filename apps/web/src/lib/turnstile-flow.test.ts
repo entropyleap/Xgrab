@@ -145,4 +145,37 @@ describe('TurnstileFlow', () => {
     flow.handleToken('turnstile-token');
     expect(submitParse).toHaveBeenCalledWith(url, 'turnstile-token');
   });
+
+  it('invalidates a cached token when the widget is recreated', async () => {
+    const { hooks, submitParse } = createHooks();
+    const flow = new TurnstileFlow(hooks);
+    const url = 'https://x.com/example/status/123';
+
+    await flow.start();
+    flow.handleToken('old-token');
+    expect(flow.phase).toBe('ready');
+
+    flow.handleWidgetRecreated();
+    expect(flow.phase).toBe('verifying');
+    expect(flow.requestParse(url)).toBe('queued');
+    expect(submitParse).not.toHaveBeenCalled();
+
+    flow.handleToken('new-token');
+    expect(submitParse).toHaveBeenCalledWith(url, 'new-token');
+  });
+
+  it('keeps a queued parse alive across widget recreation', async () => {
+    const { hooks, submitParse } = createHooks();
+    const flow = new TurnstileFlow(hooks);
+    const url = 'https://x.com/example/status/123';
+
+    await flow.start();
+    flow.requestParse(url);
+    flow.handleWidgetRecreated();
+
+    expect(flow.phase).toBe('verifying');
+    expect(flow.pendingUrl).toBe(url);
+    flow.handleToken('recreated-widget-token');
+    expect(submitParse).toHaveBeenCalledWith(url, 'recreated-widget-token');
+  });
 });

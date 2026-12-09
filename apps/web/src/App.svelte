@@ -24,6 +24,7 @@
   let turnstileApi: TurnstileApi | null = null;
   let turnstileWidgetId: string | undefined;
   let turnstileRenderedLanguage: 'zh-cn' | 'en' | undefined;
+  let turnstileRenderGeneration = 0;
   let turnstileThemeObserver: MutationObserver | undefined;
   let verificationPhase = $state<TurnstilePhase>('loading-config');
   let verificationPendingUrl = $state<string | null>(null);
@@ -66,11 +67,15 @@
 
   function renderTurnstileWidget() {
     if (!turnstileApi || !turnstileContainer || !turnstileSiteKey) return;
-    if (turnstileWidgetId) {
+    const hadWidget = turnstileWidgetId !== undefined;
+    if (turnstileWidgetId !== undefined) {
       turnstileApi.remove?.(turnstileWidgetId);
       turnstileWidgetId = undefined;
     }
     turnstileContainer.innerHTML = '';
+    const renderGeneration = ++turnstileRenderGeneration;
+    if (hadWidget) turnstileFlow.handleWidgetRecreated();
+    const isCurrentWidget = () => renderGeneration === turnstileRenderGeneration;
     const language = turnstileLanguage();
     turnstileWidgetId = turnstileApi.render(turnstileContainer, {
       sitekey: turnstileSiteKey,
@@ -79,27 +84,34 @@
       appearance: 'interaction-only',
       language,
       callback: (token) => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleToken(token);
       },
       'before-interactive-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleBeforeInteractive();
         void tick().then(() => {
           turnstileContainer?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
       },
       'after-interactive-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleAfterInteractive();
       },
       'expired-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleExpired();
       },
       'error-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleFailure('error');
       },
       'timeout-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleFailure('timeout');
       },
       'unsupported-callback': () => {
+        if (!isCurrentWidget()) return;
         turnstileFlow.handleFailure('error');
       },
     });
@@ -356,12 +368,18 @@
       <p class="max-w-2xl break-words">
         {t('footer.disclaimer')}
       </p>
-      <a
-        href="https://github.com/entropyleap/Xgrab"
-        target="_blank"
-        rel="noreferrer"
-        class="shrink-0 underline decoration-line underline-offset-4 transition-colors hover:text-text"
-      >{t('footer.github')}</a>
+      <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 sm:shrink-0 sm:justify-end sm:text-right">
+        <a
+          href="mailto:contact@37degsi.com"
+          class="break-all font-mono underline decoration-line underline-offset-4 transition-colors hover:text-text"
+        >contact@37degsi.com</a>
+        <a
+          href="https://github.com/entropyleap/Xgrab"
+          target="_blank"
+          rel="noreferrer"
+          class="underline decoration-line underline-offset-4 transition-colors hover:text-text"
+        >{t('footer.github')}</a>
+      </div>
     </div>
   </footer>
 </div>

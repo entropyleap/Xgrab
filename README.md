@@ -155,6 +155,8 @@ Xgrab is intended only for personal backup of media from public posts. Respect t
 
 Xgrab does not store media files, does not provide a media library, accounts, or bulk scraping, and is not affiliated with X Corp. The software is provided “as is”, without warranty of any kind.
 
+For questions, feedback, or copyright concerns, contact [contact@37degsi.com](mailto:contact@37degsi.com).
+
 ## License
 
 Released under the [MIT License](LICENSE).

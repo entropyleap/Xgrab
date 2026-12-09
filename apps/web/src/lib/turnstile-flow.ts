@@ -133,6 +133,12 @@ export class TurnstileFlow {
     }
   }
 
+  handleWidgetRecreated(): void {
+    if (this.phase === 'disabled' || this.phase === 'loading-config' || this.phase === 'loading-widget') return;
+    this.token = null;
+    this.setPhase('verifying');
+  }
+
   handleFailure(kind: TurnstileFailureKind): void {
     if (this.phase === 'disabled') return;
     this.enterFailure(kind);

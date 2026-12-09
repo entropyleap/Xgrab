@@ -76,9 +76,10 @@ async function downloadInputToFile(target: URL, destination: string, maxBytes: n
   }
 }
 
-function ffmpegError(message: string, stderr: string): HttpError {
-  const detail = stderr.trim().split('\n').at(-1);
-  return new HttpError(502, 'GIF_FFMPEG_FAILED', detail ? `${message}（${detail.slice(0, 140)}）` : message);
+function ffmpegError(logMessage: string, stderr: string): HttpError {
+  const detail = stderr.trim();
+  console.error(detail ? `[xgrab] ${logMessage}\n${detail}` : `[xgrab] ${logMessage}`);
+  return new HttpError(502, 'GIF_FFMPEG_FAILED', 'GIF 转码失败，请稍后再试');
 }
 
 async function runFfmpeg(ffmpegPath: string, args: string[], timeoutMs: number): Promise<void> {

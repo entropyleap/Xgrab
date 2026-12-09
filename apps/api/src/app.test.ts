@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,12 +155,14 @@ describe('Xgrab API routes', () => {
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe('PAYLOAD_TOO_LARGE');
   });
 
-  it('sets baseline security headers on API responses', async () => {
+  it('sets baseline security headers on API responses without an HTML CSP', async () => {
     const app = createApp({ config: config(), fetchFn: vi.fn() as typeof fetch });
     const response = await app.request('http://xgrab.test/api/health');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=(), payment=()');
+    expect(response.headers.get('content-security-policy')).toBeNull();
   });
 
   it('returns a null Turnstile site key when Turnstile is not configured', async () => {
@@ -181,12 +184,13 @@ describe('Xgrab API routes', () => {
     expect(JSON.stringify(body)).not.toContain('server-only-secret');
   });
 
-  it('injects only the public Turnstile site key into served index HTML', async () => {
+  it('injects only the public Turnstile site key and sets a complete HTML CSP', async () => {
     const staticRoot = mkdtempSync(join(tmpdir(), 'xgrab-static-'));
     try {
+      const inlineScript = '\n      console.log("theme");\n    ';
       writeFileSync(
         join(staticRoot, 'index.html'),
-        '<!doctype html><html><head><title>Xgrab</title></head><body><div id="app"></div></body></html>',
+        `<!doctype html><html><head><title>Xgrab</title><script>${inlineScript}</script></head><body><div id="app"></div></body></html>`,
       );
       const app = createApp({
         config: config({ turnstileSiteKey: 'public-site-key', turnstileSecretKey: 'server-only-secret' }),
@@ -196,9 +200,17 @@ describe('Xgrab API routes', () => {
 
       const response = await app.request('http://xgrab.test/');
       const html = await response.text();
+      const csp = response.headers.get('content-security-policy') ?? '';
+      const inlineHash = `sha256-${createHash('sha256').update(inlineScript, 'utf8').digest('base64')}`;
       expect(response.status).toBe(200);
       expect(html).toContain('<meta name="xgrab-turnstile-site-key" content="public-site-key" />');
       expect(html).not.toContain('server-only-secret');
+      expect(csp).toContain(`script-src 'self' '${inlineHash}' https://challenges.cloudflare.com`);
+      expect(csp).toContain("img-src 'self' https://pbs.twimg.com data: blob:");
+      expect(csp).toContain("media-src 'self' https://video.twimg.com blob:");
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(response.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=(), payment=()');
     } finally {
       rmSync(staticRoot, { recursive: true, force: true });
     }

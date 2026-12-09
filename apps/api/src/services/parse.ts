@@ -133,6 +133,20 @@ function canonicalTweetUrl(screenName: string | undefined, id: string): string {
   return screenName ? `https://x.com/${screenName}/status/${id}` : `https://x.com/i/web/status/${id}`;
 }
 
+function trustedPbsImageUrl(value: unknown): string | undefined {
+  const raw = asString(value)?.trim();
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'pbs.twimg.com' || url.username || url.password || (url.port && url.port !== '443')) {
+      return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 function baseTweet(input: {
   id: string;
   text?: unknown;
@@ -145,20 +159,19 @@ function baseTweet(input: {
   reposts?: unknown;
   replies?: unknown;
   views?: unknown;
-  url?: unknown;
   media: NormalizedMedia[];
 }): NormalizedTweet {
   const screenName = input.screenName ?? 'unknown';
   return {
     id: input.id,
-    url: firstString(input.url) ?? canonicalTweetUrl(input.screenName, input.id),
+    url: canonicalTweetUrl(input.screenName, input.id),
     text: asString(input.text) ?? '',
     createdAt: asString(input.createdAt),
     lang: asString(input.lang),
     author: {
       name: input.name ?? screenName,
       screenName,
-      avatarUrl: asString(input.avatarUrl),
+      avatarUrl: trustedPbsImageUrl(input.avatarUrl),
     },
     stats: {
       likes: asNumber(input.likes),
@@ -214,7 +227,7 @@ export function normalizeSyndicationTweet(data: unknown, fallbackId: string): No
         height,
         altText,
         previewUrl: variants[0]?.url ?? mediaUrl,
-        posterUrl: mediaUrl,
+        posterUrl: trustedPbsImageUrl(mediaUrl),
         durationMs: asNumber(videoInfo.duration_millis),
       };
       media.push(
@@ -249,7 +262,7 @@ export function normalizeSyndicationTweet(data: unknown, fallbackId: string): No
           kind: 'video',
           id: `${id}-video`,
           previewUrl: variants[0]?.url ?? poster ?? '',
-          posterUrl: poster,
+          posterUrl: trustedPbsImageUrl(poster),
           durationMs: asNumber(video.durationMs),
           variants,
         });
@@ -315,7 +328,7 @@ function normalizeFxMedia(root: UnknownRecord, tweetId: string): NormalizedMedia
         height,
         altText,
         previewUrl: variants[0]?.url ?? url,
-        posterUrl: thumbnail,
+        posterUrl: trustedPbsImageUrl(thumbnail),
         durationMs: asNumber(item.duration) !== undefined ? Math.round((asNumber(item.duration) ?? 0) * 1000) : undefined,
       };
       output.push(
@@ -345,7 +358,6 @@ export function normalizeFxTweet(data: unknown, fallbackId: string): NormalizedT
   const screenName = firstString(author.screen_name, author.screenName);
   return baseTweet({
     id,
-    url: root.url,
     text: root.text,
     createdAt: root.created_at,
     lang: root.lang,
@@ -401,7 +413,7 @@ export function normalizeVxTweet(data: unknown, fallbackId: string): NormalizedT
         height,
         altText,
         previewUrl: variants[0]?.url ?? url,
-        posterUrl: thumbnail,
+        posterUrl: trustedPbsImageUrl(thumbnail),
         durationMs: asNumber(item.duration_millis),
       };
       media.push(
@@ -414,7 +426,6 @@ export function normalizeVxTweet(data: unknown, fallbackId: string): NormalizedT
 
   return baseTweet({
     id,
-    url: root.tweetURL,
     text: root.text,
     createdAt: root.date,
     lang: root.lang,

@@ -20,7 +20,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 - 图片以 `name=orig` 原图下载；视频 MP4 按码率降序选择清晰度；GIF 同时提供原版 MP4 与 ffmpeg 转码真 `.gif`
 - 所有下载/转码 URL 使用 HMAC-SHA256 签名，默认 5 分钟过期
 - 单页暖白纸感瑞士排版界面，中英双语（默认英文，中文浏览器自动中文，可手动切换并持久化），支持浅色/深色、防闪烁主题切换、图片 Lightbox、视频预览与 GIF 转码状态反馈
-- 页脚以克制文案说明仅限个人备份、尊重原作者版权、本站不存储媒体文件且与 X Corp. 无关，并链接公开仓库/反馈入口
+- 页脚以克制文案说明仅限个人备份、尊重原作者版权、本站不存储媒体文件且与 X Corp. 无关，并并排提供公开联系邮箱 `contact@37degsi.com` 与公开仓库/反馈入口
 - 可选 Cloudflare Turnstile 无感人机校验：后端环境变量控制，前端通过运行时配置按需加载，未配置时本地开发零侵入
 - 单容器 Docker 部署，Hono 托管前端构建产物；前端构建产物与 API/下载链接使用相对路径，支持挂载在 `/xgrab/` 等子路径
 
@@ -47,7 +47,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 - **运行时注入**：容器启动时通过 `env_file` 注入环境变量；宿主机 `.env.production` 权限 `600`；日志不打印 `process.env`；容器使用非 root 用户；无数据库端口。
 - **运维与防刷**：含服务器公网 IP / SSH 路径的运维手册（如 `docs/OPS.md`）进 `.gitignore` 不入库；同步命令写死绝对源路径（禁 `./` 配 `--delete`）；所有 API 配按 IP 分桶限流与请求体大小上限。
 - **SSRF 防线**：媒体代理只接受 HTTPS，主机名精确匹配 `pbs.twimg.com` / `video.twimg.com` / `ton.twimg.com`，不接受用户info、非默认端口或跳转；`redirect: 'manual'`。GIF 转码进一步只接受 `video.twimg.com`。
-- **响应防线**：代理只放行 `image/*` 或 `video/*` Content-Type；下载附加 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`；文件名去除换行、引号、控制字符与路径分隔符；API 错误不返回上游完整响应体或内部堆栈。
+- **响应防线**：代理只放行 `image/*` 或 `video/*` Content-Type；下载附加 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`；文件名去除换行、引号、控制字符与路径分隔符；API 错误不返回上游完整响应体、ffmpeg 原始 stderr 或内部堆栈。HTML 页面响应附加按实际内联防闪烁脚本计算 hash 的 CSP 与禁用 camera/microphone/geolocation/payment 的 Permissions-Policy；生产 HTTPS 边缘入口补充 HSTS，本地 HTTP 开发不强制启用 HSTS。
 
 ## 5. 架构与数据流
 
@@ -59,7 +59,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 2. 读取 5 分钟内存 TTL 缓存；缓存键为状态 ID，缓存只存未签名的规范化数据，避免缓存命中时签名剩余寿命被侵蚀
 3. 主源请求 Twitter Syndication `https://cdn.syndication.twimg.com/tweet-result`，按公开算法 `((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '')` 计算 token
 4. 主源失败依次降级 `https://api.fxtwitter.com/2/status/<id>`、`https://api.vxtwitter.com/Twitter/status/<id>`
-5. 三种上游统一规范化为内部结构；响应时现场生成 5 分钟签名下载/转码链接
+5. 三种上游统一规范化为内部结构；`tweet.url` 不采信上游返回值，而是按 `screenName + id` 重新生成规范 X 链接，作者头像与视频/GIF poster 仅保留合法 HTTPS 且主机名精确等于 `pbs.twimg.com` 的 URL；响应时现场生成 5 分钟签名下载/转码链接
 
 ### 5.2 下载代理
 
@@ -93,7 +93,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 - 前端 Turnstile 使用显式状态机（`loading-config` / `disabled` / `loading-widget` / `verifying` / `interactive` / `ready` / `error`）：配置或 token 未就绪时的解析请求只排队等待，绝不抢跑发送无 token 请求；token 就绪后自动继续最近一次挂起解析，清空输入或改掉链接会取消挂起
 - 启用后每次 `POST /api/parse` 都必须携带一次性 `turnstileToken`，即使命中解析缓存也不能跳过校验；前端每次请求后重置 widget 获取新 token
 - Turnstile 脚本加载超时放宽到 20 秒；失败或超时后清理 script 标签与 onload 回调并重置加载 Promise，使用户点击“重新加载验证”能真正重试
-- 前端接入完整 widget 生命周期：需要交互时提示并滚动到验证框，token 过期后自动静默 reset 续期，error/timeout 显示当前界面语言的状态与重试按钮；widget 使用 `flexible` 尺寸与 `interaction-only` 外观，render language 跟随界面语言（`en` / `zh-cn`），手动切换语言时重绘 widget 但不取消已提交的解析请求
+- 前端接入完整 widget 生命周期：需要交互时提示并滚动到验证框，token 过期后自动静默 reset 续期，error/timeout 显示当前界面语言的状态与重试按钮；widget 使用 `flexible` 尺寸与 `interaction-only` 外观，render language 跟随界面语言（`en` / `zh-cn`），手动切换语言或主题时重绘 widget 但不取消已提交的解析请求；销毁旧 widget 时同步失效状态机中的旧缓存 token 并回到 `verifying`，同时使用 render generation 忽略旧 widget 迟到回调，避免 stale token 残留
 - 后端调用 `https://challenges.cloudflare.com/turnstile/v0/siteverify`，附带按可信代理解析出的客户端 IP；默认 5 秒超时，失败、过期、超时或 Cloudflare 不可用都返回明确中文结构化错误，且不进入推文上游解析
 
 ## 6. API 契约（V1）
@@ -169,7 +169,7 @@ Turnstile 启用后新增错误：`TURNSTILE_REQUIRED` / `TURNSTILE_FAILED` 用 
 - GIF 用静音循环 MP4 预览；双按钮为“下载原版 MP4”“转为真 .gif”；转码中禁用按钮并显示状态
 - 加载使用骨架屏；错误用明确中文说明下一步（检查链接、推文不存在/未公开、稍后再试）
 - Turnstile 优先读取后端注入的公开 meta site key，缺失时回退 `/api/config`；保留 interaction-only 简洁外观，但等待 token 时显示当前界面语言的明确状态，需要手动交互时滚动到验证框，失败/超时提供“重新加载验证”按钮；flexible 尺寸适配手机窄屏
-- 页脚固定在内容之后，使用 12px 低对比文字与细线分隔；宽屏与 375px 手机端都不能横向溢出或喧宾夺主
+- 页脚固定在内容之后，使用 12px 低对比文字与细线分隔；右侧以等宽字体邮箱 `contact@37degsi.com` 与仓库/反馈链接并排，宽屏右对齐一行、窄屏自然换行，375px 手机端不能横向溢出或喧宾夺主
 
 ## 8. 开发路径
 
@@ -196,3 +196,4 @@ Turnstile 启用后新增错误：`TURNSTILE_REQUIRED` / `TURNSTILE_FAILED` 用 
 | 2026-12-08 | 公开仓库文档只保留通用架构决策，具体部署拓扑与运维细节不入库 | 仓库对公众可见；门面信息由 README 承担，内部运维细节只留本地被忽略的运维手册，降低信息暴露面 |
 | 2026-12-09 | Turnstile 改为公开 meta 优先下发、前端状态机排队与完整生命周期恢复 | 首屏少一次串行请求；配置或 token 未就绪时不再抢跑撞 403；脚本失败可真正重试，交互、过期、超时都有明确反馈，兼顾手机端慢网络与无感体验 |
 | 2026-12-09 | 网页采用零依赖 Runes 双语字典，默认英文并以浏览器语言自动识别中文；README 英文为主、简体中文单独成文 | Xgrab 面向公开自托管用户，默认英文更符合全球受众；`navigator.languages` 比 IP 定位更即时且不误判代理用户；不引入 i18n 框架可避免为约几十个字符串增加运行时复杂度，稳定错误码映射也避免后端中文消息污染英文界面 |
+| 2026-12-09 | 收紧上游非媒体元数据信任边界并补齐现代浏览器响应头 | fallback 上游只作为公开推文数据来源，不应控制链接目标或非必要外链；CSP/Permissions-Policy/HSTS 属于低成本纵深防御，但 CSP 必须按真实内联脚本 hash 与 Turnstile/媒体来源精确放行，避免破坏可用性 |

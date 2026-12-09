@@ -24,6 +24,19 @@ fs.writeFileSync(out, Buffer.alloc(out.endsWith('.gif') ? ${outputBytes} : 1, 7)
   return { ffmpegPath, argsLogPath };
 }
 
+async function makeFailingFfmpeg(stderrText: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'xgrab-failing-ffmpeg-'));
+  tempDirs.push(dir);
+  const ffmpegPath = join(dir, 'ffmpeg');
+  const script = `#!/usr/bin/env node
+console.error(${JSON.stringify(stderrText)});
+process.exit(1);
+`;
+  await writeFile(ffmpegPath, script);
+  await chmod(ffmpegPath, 0o755);
+  return ffmpegPath;
+}
+
 afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
@@ -87,5 +100,29 @@ describe('convertGif resource guards', () => {
       status: 413,
       code: 'GIF_OUTPUT_TOO_LARGE',
     });
+  });
+
+  it('logs ffmpeg stderr server-side without exposing it in the API error', async () => {
+    const stderrMarker = 'secret-ffmpeg-stderr-with-/tmp/internal-path';
+    const ffmpegPath = await makeFailingFfmpeg(stderrMarker);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      await expect(convertGif(query, {
+        maxGifInputBytes: 1024,
+        maxGifOutputBytes: 200,
+        gifFfmpegTimeoutMs: 5_000,
+        ffmpegPath,
+      }, fetchVideo('fake-video'))).rejects.toMatchObject({
+        status: 502,
+        code: 'GIF_FFMPEG_FAILED',
+        message: 'GIF 转码失败，请稍后再试',
+      });
+
+      const logged = errorSpy.mock.calls.flat().join('\n');
+      expect(logged).toContain(stderrMarker);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

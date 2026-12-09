@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js';
 import { TtlCache } from './lib/cache.js';
 import { HttpError, isHttpError } from './lib/errors.js';
 import { FixedWindowRateLimiter } from './lib/rate-limit.js';
+import { buildContentSecurityPolicy, inlineScriptCspHashes, PERMISSIONS_POLICY } from './lib/security-headers.js';
 import { Semaphore, SemaphoreFullError } from './lib/semaphore.js';
 import { extractTweetId } from './lib/tweet-link.js';
 import { convertGif } from './services/gif.js';
@@ -69,12 +70,16 @@ function rateLimitMiddleware(input: {
   });
 }
 
-function securityHeaders() {
+function securityHeaders(scriptHashes: readonly string[]) {
   return createMiddleware(async (c, next) => {
     await next();
     c.header('x-content-type-options', 'nosniff');
     c.header('referrer-policy', 'no-referrer');
     c.header('x-frame-options', 'DENY');
+    c.header('permissions-policy', PERMISSIONS_POLICY);
+    if (c.res.headers.get('content-type')?.toLowerCase().startsWith('text/html')) {
+      c.header('content-security-policy', buildContentSecurityPolicy(scriptHashes));
+    }
   });
 }
 
@@ -85,8 +90,13 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
   const gifSemaphore = new Semaphore(config.maxGifConcurrency);
   const minuteMs = 60_000;
   const turnstileEnabled = Boolean(config.turnstileSiteKey && config.turnstileSecretKey);
+  const indexPath = staticRoot ? join(staticRoot, 'index.html') : null;
+  const injectedIndexHtml = indexPath && existsSync(indexPath)
+    ? injectTurnstileSiteKey(readFileSync(indexPath, 'utf8'), turnstileEnabled ? config.turnstileSiteKey : undefined)
+    : null;
+  const scriptHashes = injectedIndexHtml ? inlineScriptCspHashes(injectedIndexHtml) : [];
 
-  app.use('*', securityHeaders());
+  app.use('*', securityHeaders(scriptHashes));
   app.use(
     '/api/*',
     bodyLimit({
@@ -202,11 +212,6 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
   app.all('/api/*', (c) => errorResponse(c, 404, 'NOT_FOUND', '接口不存在'));
 
   if (staticRoot && existsSync(staticRoot)) {
-    const indexPath = join(staticRoot, 'index.html');
-    const injectedIndexHtml = existsSync(indexPath)
-      ? injectTurnstileSiteKey(readFileSync(indexPath, 'utf8'), turnstileEnabled ? config.turnstileSiteKey : undefined)
-      : null;
-
     if (injectedIndexHtml) {
       app.get('/', (c) => c.html(injectedIndexHtml));
       app.get('/index.html', (c) => c.html(injectedIndexHtml));
