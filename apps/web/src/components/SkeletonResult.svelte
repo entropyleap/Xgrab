@@ -1,4 +1,8 @@
-<div class="mx-auto mt-6 w-full max-w-5xl px-4 sm:mt-8 sm:px-5" aria-label="正在加载解析结果">
+<script lang="ts">
+  import { t } from '../lib/i18n.svelte';
+</script>
+
+<div class="mx-auto mt-6 w-full max-w-5xl px-4 sm:mt-8 sm:px-5" aria-label={t('result.loading')}>
   <div class="border border-line bg-card">
     <div class="border-b border-line p-4">
       <div class="mb-3 flex items-center gap-3">

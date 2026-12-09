@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatCount, formatDate } from '../lib/format';
+  import { itemCount, t } from '../lib/i18n.svelte';
   import type { GifMedia, ImageMedia, MediaItem, ParseResponse, VideoMedia } from '../lib/types';
   import GifCard from './GifCard.svelte';
   import PhotoGrid from './PhotoGrid.svelte';
@@ -48,22 +49,22 @@
       {/if}
 
       <dl class="mt-4 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 font-mono text-[11px] tabular-nums text-muted">
-        <div><dt class="inline">喜欢</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.likes)}</dd></div>
-        <div><dt class="inline">转帖</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.reposts)}</dd></div>
-        <div><dt class="inline">回复</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.replies)}</dd></div>
-        <div><dt class="inline">浏览</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.views)}</dd></div>
+        <div><dt class="inline">{t('result.likes')}</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.likes)}</dd></div>
+        <div><dt class="inline">{t('result.reposts')}</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.reposts)}</dd></div>
+        <div><dt class="inline">{t('result.replies')}</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.replies)}</dd></div>
+        <div><dt class="inline">{t('result.views')}</dt> <dd class="inline text-text">{formatCount(result.tweet.stats.views)}</dd></div>
       </dl>
     </header>
 
     <div class="p-3 sm:p-4">
       <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="text-sm font-semibold">媒体文件</h2>
-        <span class="font-mono text-[11px] tabular-nums text-muted">{result.media.length} 项</span>
+        <h2 class="text-sm font-semibold">{t('result.mediaFiles')}</h2>
+        <span class="font-mono text-[11px] tabular-nums text-muted">{itemCount(result.media.length)}</span>
       </div>
 
       {#if result.media.length === 0}
         <div class="border border-dashed border-line bg-bg px-4 py-8 text-center text-sm text-muted">
-          这条推文里没有检测到可下载的图片、视频或 GIF。
+          {t('result.emptyMedia')}
         </div>
       {:else}
         <div class="space-y-4">

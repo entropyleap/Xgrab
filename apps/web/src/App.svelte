@@ -1,10 +1,13 @@
 <script lang="ts">
   import { ClipboardPaste, Search, X } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
+  import LocaleToggle from './components/LocaleToggle.svelte';
   import ResultView from './components/ResultView.svelte';
   import SkeletonResult from './components/SkeletonResult.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
   import { fetchPublicConfig, looksLikeTweetUrl, parseTweet } from './lib/api';
+  import { errorKeyFromUnknown } from './lib/errors';
+  import { i18n, t, turnstileLanguage, type MessageKey } from './lib/i18n.svelte';
   import { TurnstileFlow, type TurnstileFailureKind, type TurnstilePhase } from './lib/turnstile-flow';
   import { loadTurnstileScript, type TurnstileApi } from './lib/turnstile';
   import type { ParseResponse } from './lib/types';
@@ -12,34 +15,36 @@
   let inputValue = $state('');
   let result = $state<ParseResponse | null>(null);
   let loading = $state(false);
-  let error = $state('');
-  let notice = $state('');
+  let errorKey = $state<MessageKey | null>(null);
+  let noticeKey = $state<MessageKey | null>(null);
   let requestSequence = 0;
   let resultAnchor: HTMLElement | undefined;
   let turnstileSiteKey = $state<string | null>(null);
   let turnstileContainer = $state<HTMLElement | undefined>();
   let turnstileApi: TurnstileApi | null = null;
   let turnstileWidgetId: string | undefined;
+  let turnstileRenderedLanguage: 'zh-cn' | 'en' | undefined;
   let turnstileThemeObserver: MutationObserver | undefined;
   let verificationPhase = $state<TurnstilePhase>('loading-config');
   let verificationPendingUrl = $state<string | null>(null);
   let verificationFailureKind = $state<TurnstileFailureKind | null>(null);
 
+  let error = $derived(errorKey ? t(errorKey) : '');
+  let notice = $derived(noticeKey ? t(noticeKey) : '');
   let hasContent = $derived(Boolean(loading || result || error));
+  let heroSeparator = $derived(i18n.locale === 'en' ? ' ' : '');
   let verificationMessage = $derived.by(() => {
     if (verificationPhase === 'error') {
-      return verificationFailureKind === 'timeout'
-        ? '人机校验超时，请重新加载验证后再试。'
-        : '人机校验加载失败，请检查网络或广告拦截插件后重试。';
+      return verificationFailureKind === 'timeout' ? t('verification.timeout') : t('verification.error');
     }
     if (verificationPhase === 'interactive' && verificationPendingUrl) {
-      return '请完成下方人机验证，通过后将自动开始解析';
+      return t('verification.interactive');
     }
     if (!verificationPendingUrl) return '';
-    if (verificationPhase === 'loading-config') return '正在确认人机校验配置，完成后会自动解析…';
-    if (verificationPhase === 'loading-widget') return '正在加载人机校验，完成后会自动解析…';
-    if (verificationPhase === 'verifying') return '正在完成无感人机校验，通过后将自动解析…';
-    if (verificationPhase === 'ready') return '校验已通过，正在开始解析…';
+    if (verificationPhase === 'loading-config') return t('verification.loadingConfig');
+    if (verificationPhase === 'loading-widget') return t('verification.loadingWidget');
+    if (verificationPhase === 'verifying') return t('verification.verifying');
+    if (verificationPhase === 'ready') return t('verification.ready');
     return '';
   });
 
@@ -66,11 +71,13 @@
       turnstileWidgetId = undefined;
     }
     turnstileContainer.innerHTML = '';
+    const language = turnstileLanguage();
     turnstileWidgetId = turnstileApi.render(turnstileContainer, {
       sitekey: turnstileSiteKey,
       theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
       size: 'flexible',
       appearance: 'interaction-only',
+      language,
       callback: (token) => {
         turnstileFlow.handleToken(token);
       },
@@ -96,7 +103,15 @@
         turnstileFlow.handleFailure('error');
       },
     });
+    turnstileRenderedLanguage = language;
   }
+
+  $effect(() => {
+    const language = turnstileLanguage();
+    if (turnstileApi && turnstileWidgetId && turnstileRenderedLanguage !== language) {
+      renderTurnstileWidget();
+    }
+  });
 
   function readTurnstileSiteKeyFromMeta(): string | null {
     const content = document.querySelector<HTMLMetaElement>('meta[name="xgrab-turnstile-site-key"]')?.content.trim();
@@ -153,7 +168,7 @@
       resultAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (caught) {
       if (sequence !== requestSequence) return;
-      error = caught instanceof Error ? caught.message : '解析失败，请稍后再试。';
+      errorKey = errorKeyFromUnknown(caught, 'client.parseFailed');
     } finally {
       if (token) resetTurnstileWidget();
       if (sequence === requestSequence) loading = false;
@@ -162,21 +177,21 @@
 
   function submitParse(rawValue = inputValue) {
     const url = rawValue.trim();
-    error = '';
-    notice = '';
+    errorKey = null;
+    noticeKey = null;
     result = null;
 
     if (!url) {
-      error = '先粘贴一条 X/Twitter 推文链接。';
+      errorKey = 'client.emptyUrl';
       return;
     }
     if (!looksLikeTweetUrl(url)) {
-      error = '这不是有效的推文链接。链接里应包含 x.com 或 twitter.com，以及 /status/数字。';
+      errorKey = 'client.invalidUrl';
       return;
     }
 
     if (turnstileFlow.requestParse(url) === 'error') {
-      error = verificationFailureKind === 'timeout' ? '人机校验超时，请重新加载验证后再试。' : '人机校验加载失败，请重新加载验证后再试。';
+      errorKey = verificationFailureKind === 'timeout' ? 'verification.timeout' : 'verification.error';
     }
   }
 
@@ -187,8 +202,8 @@
   }
 
   function retryVerification() {
-    error = '';
-    notice = '';
+    errorKey = null;
+    noticeKey = null;
     turnstileFlow.retry();
   }
 
@@ -202,26 +217,26 @@
   }
 
   async function pasteFromClipboard() {
-    error = '';
-    notice = '';
+    errorKey = null;
+    noticeKey = null;
     if (!navigator.clipboard?.readText) {
-      notice = '当前浏览器不允许直接读取剪贴板，请手动粘贴。';
+      noticeKey = 'clipboard.unsupported';
       return;
     }
     try {
       const text = (await navigator.clipboard.readText()).trim();
       if (!text) {
-        notice = '剪贴板是空的。';
+        noticeKey = 'clipboard.empty';
         return;
       }
       inputValue = text;
       if (looksLikeTweetUrl(text)) {
         submitParse(text);
       } else {
-        notice = '剪贴板内容不是有效的推文链接。';
+        noticeKey = 'clipboard.notTweet';
       }
     } catch {
-      notice = '浏览器拒绝了剪贴板权限，请手动粘贴。';
+      noticeKey = 'clipboard.denied';
     }
   }
 
@@ -231,32 +246,35 @@
     inputValue = '';
     result = null;
     loading = false;
-    error = '';
-    notice = '';
+    errorKey = null;
+    noticeKey = null;
   }
 </script>
 
 <div class="flex min-h-dvh flex-col bg-bg text-text">
-  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:border focus:border-line focus:bg-card focus:px-3 focus:py-2 focus:text-text">跳到内容</a>
+  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:border focus:border-line focus:bg-card focus:px-3 focus:py-2 focus:text-text">{t('nav.skipToContent')}</a>
   <header class="sticky top-0 z-30 h-14 border-b border-line bg-bg/92 backdrop-blur">
     <div class="mx-auto flex h-full max-w-6xl items-center justify-between px-4 sm:px-5">
-      <a href="./" class="flex items-center gap-2.5 no-underline" aria-label="Xgrab 首页">
+      <a href="./" class="flex items-center gap-2.5 no-underline" aria-label={t('nav.home')}>
         <span class="grid h-7 w-7 place-items-center border border-text bg-card font-mono text-sm font-bold leading-none text-accent-text">X</span>
         <span class="text-[15px] font-semibold tracking-tight">Xgrab</span>
       </a>
-      <ThemeToggle />
+      <div class="flex shrink-0 items-center gap-2">
+        <LocaleToggle />
+        <ThemeToggle />
+      </div>
     </div>
   </header>
 
   <main id="main" tabindex="-1" class="flex-1 pb-8">
     <section class="mx-auto flex w-full max-w-4xl flex-col items-center px-4 transition-all duration-200 sm:px-5 {hasContent ? 'pt-8 pb-5 sm:pt-10' : 'pt-[8vh] pb-8 sm:pt-[15vh] sm:pb-10'}">
       <div class="mb-6 w-full text-center sm:mb-8">
-        <h1 class="mb-3 text-balance text-[clamp(2rem,4.8vw,3.2rem)] font-semibold leading-[1.08] tracking-[-0.035em]">
-          <span class="block sm:inline">保存 X 上的图片、</span><span class="block sm:inline">视频和 GIF</span>
+        <h1 class="mb-3 text-balance font-semibold leading-[1.08] tracking-[-0.035em] {i18n.locale === 'en' ? 'text-[clamp(1.8rem,8vw,2.8rem)]' : 'text-[clamp(2rem,4.8vw,3.2rem)]'}">
+          <span class="block sm:inline">{t('hero.titleA')}</span>{heroSeparator}<span class="block sm:inline">{t('hero.titleB')}</span>
         </h1>
         <p class="mx-auto max-w-[48ch] text-[15px] leading-relaxed text-muted">
-          <span class="block text-balance">粘贴一条公开推文链接，媒体结果会在下方原地展开。</span>
-          <span class="block whitespace-nowrap">下载链接 5 分钟内有效。</span>
+          <span class="block text-balance">{t('hero.subtitleA')}</span>
+          <span class="block text-balance sm:whitespace-nowrap">{t('hero.subtitleB')}</span>
         </p>
       </div>
 
@@ -267,7 +285,7 @@
           submitParse();
         }}
       >
-        <label for="tweet-url" class="sr-only">X/Twitter 推文链接</label>
+        <label for="tweet-url" class="sr-only">{t('form.tweetUrl')}</label>
         <div class="flex w-full flex-col overflow-hidden border border-line bg-card shadow-none transition-colors focus-within:border-accent sm:h-14 sm:flex-row sm:items-stretch">
           <input
             bind:value={inputValue}
@@ -286,15 +304,15 @@
           />
           <div class="flex min-h-12 border-t border-line sm:h-full sm:min-h-0 sm:border-t-0">
             {#if inputValue}
-              <button type="button" onclick={clearInput} aria-label="清空输入" class="grid min-h-12 w-12 min-w-11 place-items-center border-l border-line text-muted hover:bg-code hover:text-text sm:min-h-0 sm:w-11">
+              <button type="button" onclick={clearInput} aria-label={t('action.clearInput')} class="grid min-h-12 w-12 min-w-11 place-items-center border-l border-line text-muted hover:bg-code hover:text-text sm:min-h-0 sm:w-11">
                 <X size={16} />
               </button>
             {/if}
-            <button type="button" onclick={pasteFromClipboard} aria-label="粘贴剪贴板链接" class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-line px-2 text-sm text-text hover:bg-code sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
-              <ClipboardPaste size={15} /> <span>粘贴</span>
+            <button type="button" onclick={pasteFromClipboard} aria-label={t('action.pasteLink')} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-line px-2 text-sm text-text hover:bg-code sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
+              <ClipboardPaste size={15} /> <span>{t('action.paste')}</span>
             </button>
             <button type="submit" disabled={loading} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-strong bg-strong px-2 text-sm font-medium text-on-accent hover:brightness-110 disabled:cursor-wait disabled:opacity-60 sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
-              <Search size={15} /> {loading ? '解析中' : '解析'}
+              <Search size={15} /> {loading ? t('action.parsing') : t('action.parse')}
             </button>
           </div>
         </div>
@@ -302,7 +320,7 @@
 
       {#if turnstileSiteKey}
         <div class="mt-3 flex w-full max-w-3xl justify-center overflow-x-clip sm:justify-start">
-          <div bind:this={turnstileContainer} class="w-full max-w-[300px] overflow-hidden" aria-label="Cloudflare 人机校验"></div>
+          <div bind:this={turnstileContainer} class="w-full max-w-[300px] overflow-hidden" aria-label={t('turnstile.container')}></div>
         </div>
       {/if}
 
@@ -314,11 +332,11 @@
         {:else if notice}
           <p class="break-words text-muted [overflow-wrap:anywhere]">{notice}</p>
         {:else if loading}
-          <p class="font-mono text-xs text-muted">正在解析推文与媒体变体…</p>
+          <p class="font-mono text-xs text-muted">{t('client.loadingDetails')}</p>
         {/if}
         {#if verificationPhase === 'error'}
           <button type="button" onclick={retryVerification} class="mt-2 inline-flex min-h-9 items-center justify-center border border-line bg-card px-3 text-sm text-text transition-colors hover:bg-code">
-            重新加载验证
+            {t('verification.reload')}
           </button>
         {/if}
       </div>
@@ -336,14 +354,14 @@
   <footer class="border-t border-line">
     <div class="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-5 text-[12px] leading-relaxed text-muted sm:flex-row sm:items-start sm:justify-between sm:gap-6 sm:px-5">
       <p class="max-w-2xl break-words">
-        仅限个人备份公开推文内容。请尊重原作者版权，勿未经授权二次分发。本站不存储任何媒体文件，与 X Corp. 无关。
+        {t('footer.disclaimer')}
       </p>
       <a
         href="https://github.com/entropyleap/Xgrab"
         target="_blank"
         rel="noreferrer"
         class="shrink-0 underline decoration-line underline-offset-4 transition-colors hover:text-text"
-      >开源仓库 / 反馈</a>
+      >{t('footer.github')}</a>
     </div>
   </footer>
 </div>

@@ -4,11 +4,11 @@
 
 ## 当前焦点（Active Handoff）
 
-- **阶段锚点**：DESIGN.md 第 5.5、7、8 节——生产 Turnstile 已启用；本轮完成手机慢网络下的配置竞态、token 等待、脚本重试与交互提示加固
-- **Git 状态**：main；公开仓 `https://github.com/entropyleap/Xgrab`；本轮 Turnstile 体验修复随当前 main 发布流程推进
-- **代码断点**：无半成品。`pnpm typecheck`、`pnpm test`（18 文件 78 测试）、`pnpm build` 已通过；本地用 Cloudflare 官方测试 Key 验证过移动视口下无 token 抢跑、自动携带 token 解析、无横向溢出
-- **部署状态**：公开实例 `https://tools.37degsi.com/xgrab/` 正常；生产环境已使用可信代理头解析真实客户端 IP，且已填写 Turnstile 环境变量；本轮修复发布后重点复核 HTML meta、公开 `/api/config`、移动视口与等待提示
-- **下一步第一件事**：完成本轮线上复核后，按通用清单把源站 80/443 收紧为仅 Cloudflare IP（保留 SSH 管理通道）
+- **阶段锚点**：DESIGN.md 第 5.5、7、8 节——本轮完成网页端中英双语、语言切换、错误码本地化、Turnstile 语言同步与双语 README
+- **Git 状态**：main；公开仓 `https://github.com/entropyleap/Xgrab`；本轮双语改动将随当前 main 发布流程推进
+- **代码断点**：无半成品。`pnpm typecheck`、`pnpm test`（20 文件 89 测试）、`pnpm build` 已通过；本地生产模式浏览器验证了英文默认、中文浏览器自动识别、手动切换持久化、Turnstile `en`/`zh-cn` 重绘、桌面与 375px 手机视口零横向溢出
+- **部署状态**：公开实例 `https://tools.37degsi.com/xgrab/` 正常；本轮发布后重点复核英文默认、中文切换、README 双语链接、Turnstile 语言与手机视口
+- **下一步第一件事**：提交推送后盯 CI/Deploy，并完成线上双语复核；随后按通用清单把源站 80/443 收紧为仅 Cloudflare IP（保留 SSH 管理通道）
 
 ## 待办队列
 
@@ -20,6 +20,7 @@
 - [x] 部署公开上线加固更新并复核公开入口
 - [x] 填写生产 Turnstile 密钥并重启验证
 - [x] 修复 Turnstile 慢网络竞态、脚本重试与手机端交互提示
+- [x] 完成网页端中英双语、双语 README 与 Turnstile 语言同步
 - [ ] 收紧源站防火墙，仅允许 Cloudflare 回源访问 80/443
 - [ ] V1.x 候选：端到端测试、解析失败原因细分、下载文件名优化、更多上游容错
 

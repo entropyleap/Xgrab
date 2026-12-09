@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Download, LoaderCircle, Pause, Play } from '@lucide/svelte';
+  import { ApiError, errorKeyFromUnknown } from '../lib/errors';
   import { filenameFromContentDisposition, formatDimensions, formatDuration } from '../lib/format';
+  import { t, type MessageKey } from '../lib/i18n.svelte';
   import type { ApiErrorBody, GifMedia } from '../lib/types';
 
   interface Props {
@@ -10,7 +12,8 @@
 
   let { media, index }: Props = $props();
   let converting = $state(false);
-  let conversionError = $state('');
+  let conversionErrorKey = $state<MessageKey | null>(null);
+  let conversionError = $derived(conversionErrorKey ? t(conversionErrorKey) : '');
   let bestVariant = $derived(media.variants[0]);
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let videoElement = $state<HTMLVideoElement>();
@@ -28,12 +31,12 @@
   async function downloadTrueGif() {
     if (converting) return;
     converting = true;
-    conversionError = '';
+    conversionErrorKey = null;
     try {
       const response = await fetch(media.gifDownloadUrl);
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-        throw new Error(body.error?.message ?? 'GIF 转码失败，请稍后再试');
+        throw new ApiError(body.error?.message ?? 'GIF conversion failed', body.error?.code, response.status);
       }
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
@@ -45,7 +48,7 @@
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
-      conversionError = error instanceof Error ? error.message : 'GIF 转码失败，请稍后再试';
+      conversionErrorKey = errorKeyFromUnknown(error, 'apiError.gifFailed');
     } finally {
       converting = false;
     }
@@ -76,7 +79,7 @@
     <button
       type="button"
       onclick={togglePreview}
-      aria-label={paused ? '播放 GIF 预览' : '暂停 GIF 预览'}
+      aria-label={paused ? t('gif.playPreview') : t('gif.pausePreview')}
       class="absolute right-2 bottom-2 grid h-11 w-11 place-items-center border border-white/25 bg-black/62 text-white backdrop-blur-sm sm:h-9 sm:w-9"
     >
       {#if paused}
@@ -89,11 +92,11 @@
 
   <div class="border-t border-line p-3">
     <div class="mb-3 break-words font-mono text-[11px] tabular-nums text-muted">
-      {formatDimensions(media.width ?? bestVariant?.width, media.height ?? bestVariant?.height)} · 静音循环预览 · 转码最高 720px / 15fps
+      {formatDimensions(media.width ?? bestVariant?.width, media.height ?? bestVariant?.height)} · {t('gif.summary')}
     </div>
     <div class="flex flex-wrap items-stretch gap-2">
       <a href={media.mp4DownloadUrl} class="inline-flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap border border-line bg-card px-2 text-sm text-text hover:bg-code sm:h-9 sm:flex-none sm:px-3">
-        <Download size={15} /> 下载原版 MP4
+        <Download size={15} /> {t('gif.downloadMp4')}
       </a>
       <button
         type="button"
@@ -102,15 +105,15 @@
         class="inline-flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap border border-strong bg-strong px-2 text-sm font-medium text-on-accent hover:brightness-110 disabled:cursor-wait disabled:opacity-60 sm:h-9 sm:flex-none sm:px-3"
       >
         {#if converting}
-          <LoaderCircle size={15} class="animate-spin" /> 正在转码…
+          <LoaderCircle size={15} class="animate-spin" /> {t('gif.converting')}
         {:else}
-          <Download size={15} /> 转为真 .gif
+          <Download size={15} /> {t('gif.convert')}
         {/if}
       </button>
     </div>
     <div aria-live="polite" class="mt-2 min-h-5 text-sm">
       {#if converting}
-        <span class="text-muted">服务器正在用 ffmpeg 调色板转码，通常需要几秒。</span>
+        <span class="text-muted">{t('gif.convertingDetail')}</span>
       {:else if conversionError}
         <span class="break-words text-danger [overflow-wrap:anywhere]">{conversionError}</span>
       {/if}

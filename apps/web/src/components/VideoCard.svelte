@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Download } from '@lucide/svelte';
   import { formatBitrate, formatDimensions, formatDuration } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import type { VideoMedia } from '../lib/types';
 
   interface Props {
@@ -35,7 +36,7 @@
   </div>
 
   <div class="border-t border-line p-3">
-    <div class="mb-3 flex flex-wrap gap-1.5 sm:gap-1" role="group" aria-label="选择视频清晰度">
+    <div class="mb-3 flex flex-wrap gap-1.5 sm:gap-1" role="group" aria-label={t('video.selectQuality')}>
       {#each media.variants as item, itemIndex (item.url)}
         <button
           type="button"
@@ -56,7 +57,7 @@
       </div>
       {#if variant}
         <a href={variant.downloadUrl} class="inline-flex h-11 items-center justify-center gap-1.5 border border-strong bg-strong px-3 text-sm font-medium text-on-accent hover:brightness-110 sm:h-9 sm:w-auto">
-          <Download size={15} /> 下载此清晰度
+          <Download size={15} /> {t('video.downloadQuality')}
         </a>
       {/if}
     </div>

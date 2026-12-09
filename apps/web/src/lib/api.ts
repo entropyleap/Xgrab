@@ -1,3 +1,4 @@
+import { ApiError } from './errors';
 import { apiPath } from './paths';
 import type { ApiErrorBody, ParseResponse, PublicConfig } from './types';
 
@@ -10,7 +11,7 @@ export function looksLikeTweetUrl(input: string): boolean {
 export async function fetchPublicConfig(): Promise<PublicConfig> {
   const response = await fetch(apiPath('config'));
   if (!response.ok) {
-    throw new Error('无法读取站点配置');
+    throw new Error('Unable to load public config');
   }
   return (await response.json()) as PublicConfig;
 }
@@ -23,7 +24,7 @@ export async function parseTweet(url: string, turnstileToken?: string): Promise<
   });
   const body = (await response.json().catch(() => ({}))) as ParseResponse & ApiErrorBody;
   if (!response.ok) {
-    throw new Error(body.error?.message ?? '解析失败，请稍后再试');
+    throw new ApiError(body.error?.message ?? 'Unable to parse post', body.error?.code, response.status);
   }
   return body;
 }

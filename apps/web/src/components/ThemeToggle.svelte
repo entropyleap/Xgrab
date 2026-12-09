@@ -1,7 +1,10 @@
 <script lang="ts">
   import { Moon, Sun } from '@lucide/svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let theme = $state<'light' | 'dark'>(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
+  let label = $derived(theme === 'dark' ? t('theme.toLight') : t('theme.toDark'));
 
   function toggleTheme() {
     theme = theme === 'dark' ? 'light' : 'dark';
@@ -13,8 +16,8 @@
 <button
   type="button"
   onclick={toggleTheme}
-  aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
-  title={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+  aria-label={label}
+  title={label}
   class="inline-flex h-11 w-11 items-center justify-center border border-line bg-card text-text transition-colors hover:bg-code sm:h-9 sm:w-9"
 >
   {#if theme === 'dark'}

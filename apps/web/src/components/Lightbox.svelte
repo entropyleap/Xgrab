@@ -2,6 +2,7 @@
   import { Download, X } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { formatDimensions } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import type { ImageMedia } from '../lib/types';
 
   interface Props {
@@ -56,13 +57,13 @@
 
 {#if image}
   <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
-    <button type="button" aria-label="关闭预览" onclick={close} class="absolute inset-0 cursor-default bg-black/72"></button>
+    <button type="button" aria-label={t('lightbox.closePreview')} onclick={close} class="absolute inset-0 cursor-default bg-black/72"></button>
     <div
       class="relative z-10 flex max-h-full w-full max-w-6xl min-w-0 flex-col border border-line bg-card"
       bind:this={dialogElement}
       role="dialog"
       aria-modal="true"
-      aria-label="原图预览"
+      aria-label={t('lightbox.originalPreview')}
       tabindex="-1"
     >
       <div class="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 sm:h-12 sm:flex-nowrap sm:py-0">
@@ -74,13 +75,13 @@
             href={image.downloadUrl}
             class="inline-flex h-11 items-center gap-1.5 border border-line px-2.5 font-mono text-xs text-text hover:bg-code sm:h-8"
           >
-            <Download size={14} /><span class="sm:hidden">原图</span><span class="hidden sm:inline">下载原图</span>
+            <Download size={14} /><span class="sm:hidden">{t('media.original')}</span><span class="hidden sm:inline">{t('media.downloadOriginal')}</span>
           </a>
           <button
             bind:this={closeButton}
             type="button"
             onclick={close}
-            aria-label="关闭预览"
+            aria-label={t('lightbox.closePreview')}
             class="inline-flex h-11 w-11 items-center justify-center border border-line text-text hover:bg-code sm:h-8 sm:w-8"
           >
             <X size={15} />
@@ -88,7 +89,7 @@
         </div>
       </div>
       <div class="grid min-h-0 flex-1 place-items-center overflow-auto bg-bg p-2 sm:p-3">
-        <img src={image.originalUrl} alt={image.altText ?? '推文原图'} class="max-h-[78vh] max-w-full object-contain" />
+        <img src={image.originalUrl} alt={image.altText ?? t('media.originalImageAlt')} class="max-h-[78vh] max-w-full object-contain" />
       </div>
     </div>
   </div>

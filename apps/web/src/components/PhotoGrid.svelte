@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Download } from '@lucide/svelte';
   import { formatDimensions } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import type { ImageMedia } from '../lib/types';
   import Lightbox from './Lightbox.svelte';
 
@@ -27,11 +28,11 @@
         onclick={() => (openIndex = index)}
         class="group relative block w-full overflow-hidden bg-code text-left"
         style:aspect-ratio={image.width && image.height ? `${image.width} / ${image.height}` : '4 / 3'}
-        aria-label={`预览第 ${index + 1} 张图片`}
+        aria-label={t('media.previewImage', { index: index + 1 })}
       >
         <img
           src={image.previewUrl}
-          alt={image.altText ?? `推文图片 ${index + 1}`}
+          alt={image.altText ?? t('media.tweetImage', { index: index + 1 })}
           loading="lazy"
           class="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.015]"
         />
@@ -41,8 +42,8 @@
       </button>
       <figcaption class="flex flex-col gap-1 border-t border-line px-2.5 py-2 font-mono text-[11px] tabular-nums text-muted sm:h-10 sm:flex-row sm:items-center sm:justify-between sm:gap-0 sm:py-0">
         <span class="min-w-0 break-words">IMG {String(index + 1).padStart(2, '0')} · {formatDimensions(image.width, image.height)}</span>
-        <a href={image.downloadUrl} class="inline-flex min-h-11 items-center justify-center gap-1 border border-line px-2 text-accent-text hover:bg-code sm:min-h-0 sm:border-0 sm:px-0 sm:hover:bg-transparent sm:hover:underline" aria-label={`下载第 ${index + 1} 张原图`}>
-          <Download size={13} /> 原图
+        <a href={image.downloadUrl} class="inline-flex min-h-11 items-center justify-center gap-1 border border-line px-2 text-accent-text hover:bg-code sm:min-h-0 sm:border-0 sm:px-0 sm:hover:bg-transparent sm:hover:underline" aria-label={t('media.downloadOriginalImage', { index: index + 1 })}>
+          <Download size={13} /> {t('media.original')}
         </a>
       </figcaption>
     </figure>

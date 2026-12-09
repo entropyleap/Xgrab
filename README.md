@@ -1,38 +1,41 @@
 # Xgrab
 
+**English** | [简体中文](./README.zh-CN.md)
+
 > A self-hosted, storageless web tool for saving media from public X posts.
 
-Xgrab 是一个自托管的 X (Twitter) 媒体保存工具：粘贴公开推文链接后，在页面原地查看并下载其中的图片、视频与 GIF。
+Paste a public X post link, preview its images, videos, and GIFs in place, and download the media you need. Xgrab does not use a database, does not store media files, and does not require an account.
 
-**在线体验：** https://tools.37degsi.com/xgrab/
+**Live demo:** https://tools.37degsi.com/xgrab/
 
-## 核心特性
+## Features
 
-- **原图直取**：图片按 `name=orig` 获取原始尺寸版本
-- **多码率 MP4**：视频按码率列出清晰度，可预览并选择下载
-- **真 GIF 转换**：使用系统原生 ffmpeg 两遍调色板（`palettegen` + `paletteuse`），把 X 的循环 MP4 转成真正的 `.gif`
-- **暖白纸感界面**：瑞士排版风格，支持浅色 / 深色模式，桌面端与手机端均可使用
-- **零数据库、零存储**：不保存账号、历史记录或媒体文件；媒体只按请求即时代理或临时转码
-- **短时效签名链接**：下载与转码链接使用 HMAC-SHA256 签名，默认 5 分钟过期
-- **可选 Turnstile 防刷**：支持 Cloudflare Turnstile 无感人机校验；未配置时本地开发不受影响
-- **资源保护**：内置按 IP 限流、GIF 并发锁、输入 / 输出体积上限与 ffmpeg 超时
+- **Original images**: requests image variants at their original available size
+- **Multiple MP4 qualities**: preview videos and choose from the available bitrate variants
+- **True GIF conversion**: converts X’s looping MP4 GIFs into real `.gif` files with the system ffmpeg palette workflow
+- **Bilingual interface**: English by default, automatic Chinese detection, and a manual English/Chinese switch
+- **Warm paper-like UI**: Swiss-inspired typography, light and dark themes, desktop and mobile layouts
+- **No database or media storage**: no accounts, history, media library, or server-side media retention
+- **Short-lived signed links**: download and conversion links use HMAC-SHA256 signatures and expire after 5 minutes
+- **Optional Cloudflare Turnstile**: invisible-first human verification for public instances; local development remains frictionless when unconfigured
+- **Resource guards**: per-IP rate limits, GIF concurrency limits, input/output size limits, upstream timeouts, and ffmpeg timeouts
 
-## 技术栈
+## Tech stack
 
 - Svelte 5 + Runes
 - Vite
 - Tailwind CSS v4
-- Hono + TypeScript strict
-- 系统 ffmpeg
-- Docker 单容器部署
+- Hono + strict TypeScript
+- System ffmpeg
+- Single-container Docker deployment
 
-## 快速本地运行
+## Run locally
 
-要求：
+Requirements:
 
 - Node.js 24+
-- pnpm 12+（建议通过 Corepack 启用）
-- ffmpeg（仅“转为真 GIF”需要）
+- pnpm 12+ (preferably through Corepack)
+- ffmpeg, required only for true GIF conversion
 
 ```bash
 git clone https://github.com/entropyleap/Xgrab.git
@@ -42,31 +45,31 @@ pnpm install
 cp .env.example .env
 ```
 
-启动 API：
+Start the API:
 
 ```bash
 pnpm dev:api
 ```
 
-另开一个终端启动网页：
+In another terminal, start the web app:
 
 ```bash
 pnpm dev:web
 ```
 
-然后访问：
+Open:
 
 ```text
-http://127.0.0.1:5174/
+http://localhost:5174/
 ```
 
-本地开发时 `MEDIA_SIGNING_SECRET` 可以留空，服务会在启动时生成只属于当前进程的临时密钥；重启后旧签名链接会失效。生产环境必须设置固定密钥：
+For local development, `MEDIA_SIGNING_SECRET` may remain empty. The server will generate a process-local temporary secret at startup, so old signed links stop working after a restart. Production must use a fixed secret:
 
 ```bash
 openssl rand -base64 48
 ```
 
-常用检查：
+Useful checks:
 
 ```bash
 pnpm typecheck
@@ -74,83 +77,84 @@ pnpm test
 pnpm build
 ```
 
-## Docker 自部署
+## Self-host with Docker
 
-复制生产环境变量示例：
+Copy the production environment example:
 
 ```bash
 cp .env.production.example .env.production
 ```
 
-编辑 `.env.production`，至少填入：
+Edit `.env.production` and set at least:
 
 ```bash
-MEDIA_SIGNING_SECRET=使用-openssl-rand-base64-48-生成的随机值
+MEDIA_SIGNING_SECRET=replace-with-output-from-openssl-rand-base64-48
 ```
 
-构建并启动：
+Build and start:
 
 ```bash
 docker compose -f docker-compose.example.yml up -d --build
 ```
 
-健康检查：
+Check the health endpoint:
 
 ```bash
-curl http://127.0.0.1:8788/api/health
+curl http://localhost:8788/api/health
 ```
 
-完整环境变量说明请直接查看：
+See the complete environment variable reference in:
 
-- [`.env.example`](.env.example)：本地开发
-- [`.env.production.example`](.env.production.example)：生产部署
+- [`.env.example`](.env.example) for local development
+- [`.env.production.example`](.env.production.example) for production
 
-真实的 `.env` / `.env.production` 不应提交进 Git，也不应打进 Docker 镜像。
+Real `.env` and `.env.production` files must not be committed to Git or copied into Docker images.
 
-## 子路径挂载
+## Mounting under a subpath
 
-前端资源、API 与下载链接都使用相对路径，因此可以把 Xgrab 挂在 `/xgrab/` 这类子路径下。关键是反向代理要在转发前剥离前缀。例如 Caddy：
+Frontend assets, API calls, and download links use relative paths, so Xgrab can be mounted under a subpath such as `/xgrab/`. The reverse proxy must strip that prefix before forwarding requests. Example Caddy configuration:
 
 ```caddyfile
 tools.example.com {
     handle_path /xgrab/* {
-        reverse_proxy 127.0.0.1:8788
+        reverse_proxy localhost:8788
     }
 }
 ```
 
-这样浏览器访问 `https://tools.example.com/xgrab/`，应用内部仍会收到 `/api/parse`、`/api/download` 等无前缀路径。
+With this configuration, visitors use `https://tools.example.com/xgrab/`, while the application still receives unprefixed paths such as `/api/parse` and `/api/download`.
 
-如果 Xgrab 位于反向代理之后，请根据你的可信代理层设置 `TRUSTED_IP_HEADER`，例如 Cloudflare 场景使用：
+When running behind a reverse proxy, configure `TRUSTED_IP_HEADER` according to the header your trusted proxy layer uses for the real client address. For a correctly configured Cloudflare edge, for example:
 
 ```bash
 TRUSTED_IP_HEADER=cf-connecting-ip
 ```
 
-不要在没有可信代理边界的情况下盲目信任访客提交的 `X-Forwarded-For` 或 `X-Real-IP`，否则限流会按伪造 IP 分桶。
+Do not trust visitor-supplied forwarding headers unless your proxy boundary strips or overwrites them. Otherwise, rate limiting can be bypassed with forged client addresses.
 
-## Cloudflare Turnstile（可选）
+## Optional Cloudflare Turnstile
 
-Turnstile 用于公开实例的人机校验，只有同时配置下面两个变量时才会启用：
+Turnstile protects public instances from automated abuse. It is enabled only when both variables are configured:
 
 ```bash
-TURNSTILE_SITE_KEY=公开-site-key
-TURNSTILE_SECRET_KEY=服务端-secret-key
+TURNSTILE_SITE_KEY=public-site-key
+TURNSTILE_SECRET_KEY=server-only-secret-key
 ```
 
-行为：
+Behavior:
 
-- 前端优先读取后端运行时注入 HTML 的公开 meta site key，缺失时回退 `GET /api/config`
-- Secret Key 永远不会进入 HTML、前端、Git 或 Docker 镜像
-- 启用后，每次 `POST /api/parse` 都必须携带一次性 Turnstile token
-- 两个变量未同时配置时自动跳过，本地开发零侵入
+- The backend injects only the public site key into the served HTML meta tag at runtime; the frontend falls back to `GET /api/config` when the meta tag is unavailable
+- The secret key never enters HTML, frontend code, Git, or Docker images
+- When enabled, every `POST /api/parse` requires a one-time Turnstile token
+- The widget language follows the selected interface language
+- If either variable is missing, verification is skipped automatically for local development
 
-## 版权与免责声明
+## Copyright and disclaimer
 
-Xgrab 仅用于个人备份公开推文中的媒体内容。请尊重原作者版权，不要未经授权二次分发。
+Xgrab is intended only for personal backup of media from public posts. Respect the original creators’ copyright and do not redistribute media without permission.
 
-本站不存储任何媒体文件，不提供媒体库、账号或批量抓取能力，与 X Corp. 无关。使用本工具即表示你理解并接受其按“现状”提供，作者不承担因使用本工具产生的责任。
+Xgrab does not store media files, does not provide a media library, accounts, or bulk scraping, and is not affiliated with X Corp. The software is provided “as is”, without warranty of any kind.
 
-## 许可证
+## License
 
-本项目采用 [MIT License](LICENSE) 开源。
+Released under the [MIT License](LICENSE).

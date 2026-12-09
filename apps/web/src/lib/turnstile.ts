@@ -10,6 +10,7 @@ export interface TurnstileRenderOptions {
   theme?: 'light' | 'dark' | 'auto';
   size?: 'normal' | 'compact' | 'flexible';
   appearance?: 'always' | 'execute' | 'interaction-only';
+  language?: string;
 }
 
 export interface TurnstileApi {
