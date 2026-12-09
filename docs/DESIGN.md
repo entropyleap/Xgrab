@@ -47,7 +47,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 - **运行时注入**：容器启动时通过 `env_file` 注入环境变量；宿主机 `.env.production` 权限 `600`；日志不打印 `process.env`；容器使用非 root 用户；无数据库端口。
 - **运维与防刷**：含服务器公网 IP / SSH 路径的运维手册（如 `docs/OPS.md`）进 `.gitignore` 不入库；同步命令写死绝对源路径（禁 `./` 配 `--delete`）；所有 API 配按 IP 分桶限流与请求体大小上限。
 - **SSRF 防线**：媒体代理只接受 HTTPS，主机名精确匹配 `pbs.twimg.com` / `video.twimg.com` / `ton.twimg.com`，不接受用户info、非默认端口或跳转；`redirect: 'manual'`。GIF 转码进一步只接受 `video.twimg.com`。
-- **响应防线**：代理只放行 `image/*` 或 `video/*` Content-Type；下载附加 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`；文件名去除换行、引号、控制字符与路径分隔符；API 错误不返回上游完整响应体、ffmpeg 原始 stderr 或内部堆栈。HTML 页面响应附加按实际内联防闪烁脚本计算 hash 的 CSP 与禁用 camera/microphone/geolocation/payment 的 Permissions-Policy；生产 HTTPS 边缘入口补充 HSTS，本地 HTTP 开发不强制启用 HSTS。
+- **响应防线**：代理只放行 `image/*` 或 `video/*` Content-Type；下载附加 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`；文件名去除换行、引号、控制字符与路径分隔符；API 错误不返回上游完整响应体、ffmpeg 原始 stderr 或内部堆栈。HTML 页面响应附加按实际内联防闪烁脚本计算 hash 的 CSP 与禁用 camera/microphone/geolocation/payment 的 Permissions-Policy；CSP 只精确放行 Turnstile、Cloudflare Web Analytics（边缘自动注入的公开 beacon）与媒体白名单所需来源。生产 HTTPS 边缘入口补充 HSTS，本地 HTTP 开发不强制启用 HSTS。
 
 ## 5. 架构与数据流
 
@@ -196,4 +196,4 @@ Turnstile 启用后新增错误：`TURNSTILE_REQUIRED` / `TURNSTILE_FAILED` 用 
 | 2026-12-08 | 公开仓库文档只保留通用架构决策，具体部署拓扑与运维细节不入库 | 仓库对公众可见；门面信息由 README 承担，内部运维细节只留本地被忽略的运维手册，降低信息暴露面 |
 | 2026-12-09 | Turnstile 改为公开 meta 优先下发、前端状态机排队与完整生命周期恢复 | 首屏少一次串行请求；配置或 token 未就绪时不再抢跑撞 403；脚本失败可真正重试，交互、过期、超时都有明确反馈，兼顾手机端慢网络与无感体验 |
 | 2026-12-09 | 网页采用零依赖 Runes 双语字典，默认英文并以浏览器语言自动识别中文；README 英文为主、简体中文单独成文 | Xgrab 面向公开自托管用户，默认英文更符合全球受众；`navigator.languages` 比 IP 定位更即时且不误判代理用户；不引入 i18n 框架可避免为约几十个字符串增加运行时复杂度，稳定错误码映射也避免后端中文消息污染英文界面 |
-| 2026-12-09 | 收紧上游非媒体元数据信任边界并补齐现代浏览器响应头 | fallback 上游只作为公开推文数据来源，不应控制链接目标或非必要外链；CSP/Permissions-Policy/HSTS 属于低成本纵深防御，但 CSP 必须按真实内联脚本 hash 与 Turnstile/媒体来源精确放行，避免破坏可用性 |
+| 2026-12-09 | 收紧上游非媒体元数据信任边界并补齐现代浏览器响应头 | fallback 上游只作为公开推文数据来源，不应控制链接目标或非必要外链；CSP/Permissions-Policy/HSTS 属于低成本纵深防御，但 CSP 必须按真实内联脚本 hash、Turnstile/媒体来源以及边缘自动注入的 Cloudflare Web Analytics beacon 精确放行，避免破坏可用性 |

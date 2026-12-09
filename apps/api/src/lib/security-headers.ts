@@ -16,14 +16,14 @@ export function inlineScriptCspHashes(html: string): string[] {
 
 export function buildContentSecurityPolicy(scriptHashes: readonly string[] = []): string {
   const inlineScripts = scriptHashes.map((hash) => `'${hash}'`).join(' ');
-  const scriptSources = [`'self'`, inlineScripts, 'https://challenges.cloudflare.com'].filter(Boolean).join(' ');
+  const scriptSources = [`'self'`, inlineScripts, 'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com'].filter(Boolean).join(' ');
   return [
     `default-src 'self'`,
     `script-src ${scriptSources}`,
     `style-src 'self' 'unsafe-inline'`,
     `img-src 'self' https://pbs.twimg.com data: blob:`,
     `media-src 'self' https://video.twimg.com blob:`,
-    `connect-src 'self' https://challenges.cloudflare.com`,
+    `connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com`,
     `frame-src https://challenges.cloudflare.com`,
     `worker-src 'self' blob: https://challenges.cloudflare.com`,
     `font-src 'self' data:`,

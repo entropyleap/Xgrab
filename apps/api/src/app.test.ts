@@ -205,7 +205,7 @@ describe('Xgrab API routes', () => {
       expect(response.status).toBe(200);
       expect(html).toContain('<meta name="xgrab-turnstile-site-key" content="public-site-key" />');
       expect(html).not.toContain('server-only-secret');
-      expect(csp).toContain(`script-src 'self' '${inlineHash}' https://challenges.cloudflare.com`);
+      expect(csp).toContain(`script-src 'self' '${inlineHash}' https://challenges.cloudflare.com https://static.cloudflareinsights.com`);
       expect(csp).toContain("img-src 'self' https://pbs.twimg.com data: blob:");
       expect(csp).toContain("media-src 'self' https://video.twimg.com blob:");
       expect(csp).toContain("object-src 'none'");
