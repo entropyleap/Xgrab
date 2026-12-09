@@ -140,8 +140,8 @@ TURNSTILE_SECRET_KEY=服务端-secret-key
 
 行为：
 
-- 前端通过 `GET /api/config` 只读取公开的 site key
-- Secret Key 永远不会进入前端、Git 或 Docker 镜像
+- 前端优先读取后端运行时注入 HTML 的公开 meta site key，缺失时回退 `GET /api/config`
+- Secret Key 永远不会进入 HTML、前端、Git 或 Docker 镜像
 - 启用后，每次 `POST /api/parse` 都必须携带一次性 Turnstile token
 - 两个变量未同时配置时自动跳过，本地开发零侵入
 

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
 import type { AppConfig } from './config.js';
@@ -176,6 +179,29 @@ describe('Xgrab API routes', () => {
     expect(response.status).toBe(200);
     expect(body).toEqual({ turnstileSiteKey: 'public-site-key' });
     expect(JSON.stringify(body)).not.toContain('server-only-secret');
+  });
+
+  it('injects only the public Turnstile site key into served index HTML', async () => {
+    const staticRoot = mkdtempSync(join(tmpdir(), 'xgrab-static-'));
+    try {
+      writeFileSync(
+        join(staticRoot, 'index.html'),
+        '<!doctype html><html><head><title>Xgrab</title></head><body><div id="app"></div></body></html>',
+      );
+      const app = createApp({
+        config: config({ turnstileSiteKey: 'public-site-key', turnstileSecretKey: 'server-only-secret' }),
+        fetchFn: vi.fn() as typeof fetch,
+        staticRoot,
+      });
+
+      const response = await app.request('http://xgrab.test/');
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(html).toContain('<meta name="xgrab-turnstile-site-key" content="public-site-key" />');
+      expect(html).not.toContain('server-only-secret');
+    } finally {
+      rmSync(staticRoot, { recursive: true, force: true });
+    }
   });
 
   it('requires a Turnstile token before parsing when fully configured', async () => {

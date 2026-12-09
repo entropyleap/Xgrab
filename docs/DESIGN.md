@@ -43,7 +43,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 
 > 通用完整规范见父级产品目录的跨项目安全基线，本项目默认继承并在下方补充项目专属要求。
 
-- **密钥三不进**：真实密钥只放 `.env` / `.env.production`，同时写入 `.gitignore` 和 `.dockerignore`（不进 Git、不进 Docker 镜像）；严禁写进前端或 `VITE_*` / `NEXT_PUBLIC_*` 变量，带 Key 请求一律走后端代理。Xgrab 的服务端密钥包括 `MEDIA_SIGNING_SECRET` 与可选 `TURNSTILE_SECRET_KEY`；Turnstile site key 本身是公开值，但只能经 `/api/config` 运行时下发，不能写死进前端构建产物。
+- **密钥三不进**：真实密钥只放 `.env` / `.env.production`，同时写入 `.gitignore` 和 `.dockerignore`（不进 Git、不进 Docker 镜像）；严禁写进前端或 `VITE_*` / `NEXT_PUBLIC_*` 变量，带 Key 请求一律走后端代理。Xgrab 的服务端密钥包括 `MEDIA_SIGNING_SECRET` 与可选 `TURNSTILE_SECRET_KEY`；Turnstile site key 本身是公开值，只能经 `/api/config` 或后端运行时转义注入 HTML meta 下发，不能写死进前端构建产物，secret 绝不进入前端。
 - **运行时注入**：容器启动时通过 `env_file` 注入环境变量；宿主机 `.env.production` 权限 `600`；日志不打印 `process.env`；容器使用非 root 用户；无数据库端口。
 - **运维与防刷**：含服务器公网 IP / SSH 路径的运维手册（如 `docs/OPS.md`）进 `.gitignore` 不入库；同步命令写死绝对源路径（禁 `./` 配 `--delete`）；所有 API 配按 IP 分桶限流与请求体大小上限。
 - **SSRF 防线**：媒体代理只接受 HTTPS，主机名精确匹配 `pbs.twimg.com` / `video.twimg.com` / `ton.twimg.com`，不接受用户info、非默认端口或跳转；`redirect: 'manual'`。GIF 转码进一步只接受 `video.twimg.com`。
@@ -88,8 +88,12 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 ### 5.5 Turnstile 人机校验
 
 - `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 同时配置时才启用；只配置其中一个视为未启用，避免本地开发和尚未填 Key 的实例被误锁
-- `GET /api/config` 只返回公开的 `turnstileSiteKey` 或 `null`，绝不返回 secret；前端启动时读取该接口，存在 site key 才按需加载 Cloudflare Turnstile 脚本
+- `GET /api/config` 只返回公开的 `turnstileSiteKey` 或 `null`，绝不返回 secret；该接口保留用于本地开发与兼容回退
+- 后端托管生产 `index.html` 时，只把公开 site key 经严格属性转义后注入 `<meta name="xgrab-turnstile-site-key">`，secret 绝不进入 HTML；前端优先同步读取该 meta，读不到再回退 `GET /api/config`，从而减少首屏一次串行请求
+- 前端 Turnstile 使用显式状态机（`loading-config` / `disabled` / `loading-widget` / `verifying` / `interactive` / `ready` / `error`）：配置或 token 未就绪时的解析请求只排队等待，绝不抢跑发送无 token 请求；token 就绪后自动继续最近一次挂起解析，清空输入或改掉链接会取消挂起
 - 启用后每次 `POST /api/parse` 都必须携带一次性 `turnstileToken`，即使命中解析缓存也不能跳过校验；前端每次请求后重置 widget 获取新 token
+- Turnstile 脚本加载超时放宽到 20 秒；失败或超时后清理 script 标签与 onload 回调并重置加载 Promise，使用户点击“重新加载验证”能真正重试
+- 前端接入完整 widget 生命周期：需要交互时提示并滚动到验证框，token 过期后自动静默 reset 续期，error/timeout 显示中文状态与重试按钮；widget 使用 `flexible` 尺寸与 `interaction-only` 外观
 - 后端调用 `https://challenges.cloudflare.com/turnstile/v0/siteverify`，附带按可信代理解析出的客户端 IP；默认 5 秒超时，失败、过期、超时或 Cloudflare 不可用都返回明确中文结构化错误，且不进入推文上游解析
 
 ## 6. API 契约（V1）
@@ -163,7 +167,7 @@ Turnstile 启用后新增错误：`TURNSTILE_REQUIRED` / `TURNSTILE_FAILED` 用 
 - 视频用原生 `<video>` 预览；清晰度切换是分段器，显示分辨率/码率/时长
 - GIF 用静音循环 MP4 预览；双按钮为“下载原版 MP4”“转为真 .gif”；转码中禁用按钮并显示状态
 - 加载使用骨架屏；错误用明确中文说明下一步（检查链接、推文不存在/未公开、稍后再试）
-- Turnstile 只在 `/api/config` 返回 site key 时加载；优先用 interaction-only 外观减少打扰，需要显示时适配浅色/深色并放在输入框下方，不破坏首屏单焦点
+- Turnstile 优先读取后端注入的公开 meta site key，缺失时回退 `/api/config`；保留 interaction-only 简洁外观，但等待 token 时显示明确中文状态，需要手动交互时滚动到验证框，失败/超时提供“重新加载验证”按钮；flexible 尺寸适配手机窄屏
 - 页脚固定在内容之后，使用 12px 低对比文字与细线分隔；宽屏与 375px 手机端都不能横向溢出或喧宾夺主
 
 ## 8. 开发路径
@@ -189,3 +193,4 @@ Turnstile 启用后新增错误：`TURNSTILE_REQUIRED` / `TURNSTILE_FAILED` 用 
 | 2026-12-08 | 公开推广前加入克制版权免责页脚 | 工具只定位个人备份公开推文内容；明确不存储媒体、与 X Corp. 无关并链接公开仓库，能降低误用与版权沟通成本，且不需要账号或私有联系方式 |
 | 2026-12-08 | Turnstile 采用环境变量驱动与 `/api/config` 运行时下发 | site key 可以公开但不能写死进前端，secret 必须只留服务端；双 Key 同时存在才强制校验，保证本地开发和未填 Key 前的既有实例零破坏 |
 | 2026-12-08 | 公开仓库文档只保留通用架构决策，具体部署拓扑与运维细节不入库 | 仓库对公众可见；门面信息由 README 承担，内部运维细节只留本地被忽略的运维手册，降低信息暴露面 |
+| 2026-12-09 | Turnstile 改为公开 meta 优先下发、前端状态机排队与完整生命周期恢复 | 首屏少一次串行请求；配置或 token 未就绪时不再抢跑撞 403；脚本失败可真正重试，交互、过期、超时都有明确反馈，兼顾手机端慢网络与无感体验 |

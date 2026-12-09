@@ -5,6 +5,7 @@
   import SkeletonResult from './components/SkeletonResult.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
   import { fetchPublicConfig, looksLikeTweetUrl, parseTweet } from './lib/api';
+  import { TurnstileFlow, type TurnstileFailureKind, type TurnstilePhase } from './lib/turnstile-flow';
   import { loadTurnstileScript, type TurnstileApi } from './lib/turnstile';
   import type { ParseResponse } from './lib/types';
 
@@ -16,13 +17,47 @@
   let requestSequence = 0;
   let resultAnchor: HTMLElement | undefined;
   let turnstileSiteKey = $state<string | null>(null);
-  let turnstileToken = '';
   let turnstileContainer = $state<HTMLElement | undefined>();
   let turnstileApi: TurnstileApi | null = null;
   let turnstileWidgetId: string | undefined;
   let turnstileThemeObserver: MutationObserver | undefined;
+  let verificationPhase = $state<TurnstilePhase>('loading-config');
+  let verificationPendingUrl = $state<string | null>(null);
+  let verificationFailureKind = $state<TurnstileFailureKind | null>(null);
 
   let hasContent = $derived(Boolean(loading || result || error));
+  let verificationMessage = $derived.by(() => {
+    if (verificationPhase === 'error') {
+      return verificationFailureKind === 'timeout'
+        ? '人机校验超时，请重新加载验证后再试。'
+        : '人机校验加载失败，请检查网络或广告拦截插件后重试。';
+    }
+    if (verificationPhase === 'interactive' && verificationPendingUrl) {
+      return '请完成下方人机验证，通过后将自动开始解析';
+    }
+    if (!verificationPendingUrl) return '';
+    if (verificationPhase === 'loading-config') return '正在确认人机校验配置，完成后会自动解析…';
+    if (verificationPhase === 'loading-widget') return '正在加载人机校验，完成后会自动解析…';
+    if (verificationPhase === 'verifying') return '正在完成无感人机校验，通过后将自动解析…';
+    if (verificationPhase === 'ready') return '校验已通过，正在开始解析…';
+    return '';
+  });
+
+  function syncTurnstileFlowState() {
+    verificationPhase = turnstileFlow.phase;
+    verificationPendingUrl = turnstileFlow.pendingUrl;
+    verificationFailureKind = turnstileFlow.failureKind;
+  }
+
+  const turnstileFlow = new TurnstileFlow({
+    loadSiteKey: loadTurnstileSiteKey,
+    renderWidget: loadAndRenderTurnstileWidget,
+    resetWidget: resetTurnstileWidget,
+    submitParse: (url, token) => {
+      void executeParse(url, token);
+    },
+    onChange: syncTurnstileFlowState,
+  });
 
   function renderTurnstileWidget() {
     if (!turnstileApi || !turnstileContainer || !turnstileSiteKey) return;
@@ -31,59 +66,101 @@
       turnstileWidgetId = undefined;
     }
     turnstileContainer.innerHTML = '';
-    turnstileToken = '';
     turnstileWidgetId = turnstileApi.render(turnstileContainer, {
       sitekey: turnstileSiteKey,
       theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
-      size: 'normal',
+      size: 'flexible',
       appearance: 'interaction-only',
       callback: (token) => {
-        turnstileToken = token;
+        turnstileFlow.handleToken(token);
+      },
+      'before-interactive-callback': () => {
+        turnstileFlow.handleBeforeInteractive();
+        void tick().then(() => {
+          turnstileContainer?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      },
+      'after-interactive-callback': () => {
+        turnstileFlow.handleAfterInteractive();
       },
       'expired-callback': () => {
-        turnstileToken = '';
+        turnstileFlow.handleExpired();
       },
       'error-callback': () => {
-        turnstileToken = '';
+        turnstileFlow.handleFailure('error');
       },
       'timeout-callback': () => {
-        turnstileToken = '';
+        turnstileFlow.handleFailure('timeout');
+      },
+      'unsupported-callback': () => {
+        turnstileFlow.handleFailure('error');
       },
     });
   }
 
-  async function initialiseTurnstile() {
-    try {
-      const publicConfig = await fetchPublicConfig();
-      if (!publicConfig.turnstileSiteKey) return;
-      turnstileSiteKey = publicConfig.turnstileSiteKey;
-      await tick();
-      turnstileApi = await loadTurnstileScript();
-      renderTurnstileWidget();
+  function readTurnstileSiteKeyFromMeta(): string | null {
+    const content = document.querySelector<HTMLMetaElement>('meta[name="xgrab-turnstile-site-key"]')?.content.trim();
+    return content || null;
+  }
+
+  async function loadTurnstileSiteKey(): Promise<string | null> {
+    const embeddedSiteKey = readTurnstileSiteKeyFromMeta();
+    if (embeddedSiteKey) {
+      turnstileSiteKey = embeddedSiteKey;
+      return embeddedSiteKey;
+    }
+    const publicConfig = await fetchPublicConfig();
+    turnstileSiteKey = publicConfig.turnstileSiteKey;
+    return publicConfig.turnstileSiteKey;
+  }
+
+  async function loadAndRenderTurnstileWidget() {
+    if (!turnstileSiteKey) throw new Error('missing Turnstile site key');
+    await tick();
+    turnstileApi = await loadTurnstileScript();
+    renderTurnstileWidget();
+    if (!turnstileThemeObserver) {
       turnstileThemeObserver = new MutationObserver(() => renderTurnstileWidget());
       turnstileThemeObserver.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['data-theme'],
       });
-    } catch {
-      if (turnstileSiteKey) {
-        notice = '人机校验加载失败，请检查网络或广告拦截插件后刷新页面。';
-      }
     }
   }
 
-  function resetTurnstile() {
-    turnstileToken = '';
+  function resetTurnstileWidget() {
     if (!turnstileApi || !turnstileWidgetId) return;
     turnstileApi.reset(turnstileWidgetId);
   }
 
+  function initialiseTurnstile() {
+    void turnstileFlow.start();
+  }
+
   onMount(() => {
-    void initialiseTurnstile();
+    initialiseTurnstile();
     return () => turnstileThemeObserver?.disconnect();
   });
 
-  async function submitParse(rawValue = inputValue) {
+  async function executeParse(url: string, token?: string) {
+    const sequence = ++requestSequence;
+    loading = true;
+    try {
+      const parsed = await parseTweet(url, token);
+      if (sequence !== requestSequence) return;
+      result = parsed;
+      await tick();
+      resultAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (caught) {
+      if (sequence !== requestSequence) return;
+      error = caught instanceof Error ? caught.message : '解析失败，请稍后再试。';
+    } finally {
+      if (token) resetTurnstileWidget();
+      if (sequence === requestSequence) loading = false;
+    }
+  }
+
+  function submitParse(rawValue = inputValue) {
     const url = rawValue.trim();
     error = '';
     notice = '';
@@ -97,27 +174,22 @@
       error = '这不是有效的推文链接。链接里应包含 x.com 或 twitter.com，以及 /status/数字。';
       return;
     }
-    if (turnstileSiteKey && !turnstileToken) {
-      error = '人机校验还在加载，请稍等片刻再试。';
-      return;
-    }
 
-    const sequence = ++requestSequence;
-    const token = turnstileToken;
-    loading = true;
-    try {
-      const parsed = await parseTweet(url, token || undefined);
-      if (sequence !== requestSequence) return;
-      result = parsed;
-      await tick();
-      resultAnchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (caught) {
-      if (sequence !== requestSequence) return;
-      error = caught instanceof Error ? caught.message : '解析失败，请稍后再试。';
-    } finally {
-      resetTurnstile();
-      if (sequence === requestSequence) loading = false;
+    if (turnstileFlow.requestParse(url) === 'error') {
+      error = verificationFailureKind === 'timeout' ? '人机校验超时，请重新加载验证后再试。' : '人机校验加载失败，请重新加载验证后再试。';
     }
+  }
+
+  function cancelStalePendingParse() {
+    if (verificationPendingUrl && inputValue.trim() !== verificationPendingUrl) {
+      turnstileFlow.cancelPending();
+    }
+  }
+
+  function retryVerification() {
+    error = '';
+    notice = '';
+    turnstileFlow.retry();
   }
 
   function handlePaste(event: ClipboardEvent) {
@@ -125,7 +197,7 @@
     if (!looksLikeTweetUrl(text)) return;
     setTimeout(() => {
       inputValue = text.trim();
-      void submitParse(inputValue);
+      submitParse(inputValue);
     }, 0);
   }
 
@@ -144,7 +216,7 @@
       }
       inputValue = text;
       if (looksLikeTweetUrl(text)) {
-        await submitParse(text);
+        submitParse(text);
       } else {
         notice = '剪贴板内容不是有效的推文链接。';
       }
@@ -155,6 +227,7 @@
 
   function clearInput() {
     requestSequence += 1;
+    turnstileFlow.cancelPending();
     inputValue = '';
     result = null;
     loading = false;
@@ -191,7 +264,7 @@
         class="mx-auto w-full max-w-3xl"
         onsubmit={(event) => {
           event.preventDefault();
-          void submitParse();
+          submitParse();
         }}
       >
         <label for="tweet-url" class="sr-only">X/Twitter 推文链接</label>
@@ -199,6 +272,7 @@
           <input
             bind:value={inputValue}
             onpaste={handlePaste}
+            oninput={cancelStalePendingParse}
             type="text"
             inputmode="url"
             autocomplete="off"
@@ -228,17 +302,24 @@
 
       {#if turnstileSiteKey}
         <div class="mt-3 flex w-full max-w-3xl justify-center overflow-x-clip sm:justify-start">
-          <div bind:this={turnstileContainer} class="max-w-full overflow-hidden" aria-label="Cloudflare 人机校验"></div>
+          <div bind:this={turnstileContainer} class="w-full max-w-[300px] overflow-hidden" aria-label="Cloudflare 人机校验"></div>
         </div>
       {/if}
 
       <div aria-live="polite" class="mt-3 min-h-6 w-full max-w-3xl text-sm">
         {#if error}
           <p id="tweet-url-error" class="break-words text-danger [overflow-wrap:anywhere]">{error}</p>
+        {:else if verificationMessage}
+          <p class="break-words {verificationPhase === 'error' ? 'text-danger' : 'text-muted'} [overflow-wrap:anywhere]">{verificationMessage}</p>
         {:else if notice}
           <p class="break-words text-muted [overflow-wrap:anywhere]">{notice}</p>
         {:else if loading}
           <p class="font-mono text-xs text-muted">正在解析推文与媒体变体…</p>
+        {/if}
+        {#if verificationPhase === 'error'}
+          <button type="button" onclick={retryVerification} class="mt-2 inline-flex min-h-9 items-center justify-center border border-line bg-card px-3 text-sm text-text transition-colors hover:bg-code">
+            重新加载验证
+          </button>
         {/if}
       </div>
     </section>

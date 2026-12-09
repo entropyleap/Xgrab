@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
@@ -13,6 +14,7 @@ import { Semaphore, SemaphoreFullError } from './lib/semaphore.js';
 import { extractTweetId } from './lib/tweet-link.js';
 import { convertGif } from './services/gif.js';
 import { proxyDownload, verifySignedMediaQuery } from './services/download.js';
+import { injectTurnstileSiteKey } from './services/html.js';
 import { resolveTweet, TweetParseError } from './services/parse.js';
 import { toParseResponse } from './services/response.js';
 import { verifyTurnstileToken } from './services/turnstile.js';
@@ -200,14 +202,28 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
   app.all('/api/*', (c) => errorResponse(c, 404, 'NOT_FOUND', '接口不存在'));
 
   if (staticRoot && existsSync(staticRoot)) {
+    const indexPath = join(staticRoot, 'index.html');
+    const injectedIndexHtml = existsSync(indexPath)
+      ? injectTurnstileSiteKey(readFileSync(indexPath, 'utf8'), turnstileEnabled ? config.turnstileSiteKey : undefined)
+      : null;
+
+    if (injectedIndexHtml) {
+      app.get('/', (c) => c.html(injectedIndexHtml));
+      app.get('/index.html', (c) => c.html(injectedIndexHtml));
+    }
+
     app.use('/*', serveStatic({ root: staticRoot }));
-    app.get(
-      '*',
-      serveStatic({
-        root: staticRoot,
-        rewriteRequestPath: () => '/index.html',
-      }),
-    );
+    if (injectedIndexHtml) {
+      app.get('*', (c) => c.html(injectedIndexHtml));
+    } else {
+      app.get(
+        '*',
+        serveStatic({
+          root: staticRoot,
+          rewriteRequestPath: () => '/index.html',
+        }),
+      );
+    }
   } else {
     app.get('/', (c) => c.json({ service: 'xgrab-api', ok: true }));
   }
