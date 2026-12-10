@@ -149,6 +149,22 @@ Behavior:
 - The widget language follows the selected interface language
 - If either variable is missing, verification is skipped automatically for local development
 
+## FAQ
+
+### Does parsing happen on the server or in the browser? What if X blocks it?
+
+Parsing and downloading **both run server-side** — this is not a browser-only proxy:
+
+- **Parsing**: `POST /api/parse` fetches upstream from the server. The primary source is the Twitter Syndication API, with automatic fallbacks to fxtwitter and then vxtwitter — three independent upstreams that would all have to fail at once.
+- **Downloading**: the browser only ever talks to this site's signed `/api/download` URLs. The server streams bytes from X's CDN (`pbs.twimg.com` / `video.twimg.com`) with zero buffering, and GIF transcoding runs locally on the server through ffmpeg.
+- "Zero storage" means the server **never builds a media library or keeps files** — it is a stateless pipe, not a client-side relay.
+
+To be fair: every parsing tool depends on its upstreams staying available, and storage-based tools are no exception — storage only protects files you already downloaded, not new tweets. The media itself lives on X's own CDN, the same infrastructure X's own apps use, and the more realistic choke point (the Syndication API) is covered by two independent fallbacks.
+
+### Why do download links expire?
+
+Every download and transcoding link carries an HMAC-SHA256 signature with a 15-minute expiry, so links can't be reposted and abused to leech server bandwidth. If one expires, paste the tweet again — parsing takes seconds.
+
 ## Copyright and disclaimer
 
 Xgrab is intended only for personal backup of media from public posts. Respect the original creators’ copyright and do not redistribute media without permission.
