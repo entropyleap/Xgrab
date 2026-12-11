@@ -212,14 +212,38 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
   app.all('/api/*', (c) => errorResponse(c, 404, 'NOT_FOUND', '接口不存在'));
 
   if (staticRoot && existsSync(staticRoot)) {
+    const htmlCacheHeaders = {
+      'cache-control': 'public, max-age=60, stale-while-revalidate=300',
+      'cdn-cache-control': 'public, max-age=60, stale-while-revalidate=300',
+    };
+    const serveIndexHtml = (c: Context) => {
+      c.header('cache-control', htmlCacheHeaders['cache-control']);
+      c.header('cdn-cache-control', htmlCacheHeaders['cdn-cache-control']);
+      return c.html(injectedIndexHtml!);
+    };
+
+    app.use('/assets/*', async (c, next) => {
+      await next();
+      if (c.res.status === 200) {
+        c.header('cache-control', 'public, max-age=31536000, immutable');
+      }
+    });
+
+    app.use('/icon.svg', async (c, next) => {
+      await next();
+      if (c.res.status === 200) {
+        c.header('cache-control', 'public, max-age=86400');
+      }
+    });
+
     if (injectedIndexHtml) {
-      app.get('/', (c) => c.html(injectedIndexHtml));
-      app.get('/index.html', (c) => c.html(injectedIndexHtml));
+      app.get('/', serveIndexHtml);
+      app.get('/index.html', serveIndexHtml);
     }
 
     app.use('/*', serveStatic({ root: staticRoot }));
     if (injectedIndexHtml) {
-      app.get('*', (c) => c.html(injectedIndexHtml));
+      app.get('*', serveIndexHtml);
     } else {
       app.get(
         '*',

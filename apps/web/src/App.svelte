@@ -1,8 +1,7 @@
 <script lang="ts">
   import { ClipboardPaste, Search, X } from '@lucide/svelte';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, type Component } from 'svelte';
   import LocaleToggle from './components/LocaleToggle.svelte';
-  import ResultView from './components/ResultView.svelte';
   import SkeletonResult from './components/SkeletonResult.svelte';
   import ThemeToggle from './components/ThemeToggle.svelte';
   import { fetchPublicConfig, looksLikeTweetUrl, parseTweet } from './lib/api';
@@ -13,9 +12,28 @@
   import { loadTurnstileScript, type TurnstileApi } from './lib/turnstile';
   import type { ParseResponse } from './lib/types';
 
+  type ResultViewComponent = Component<{ result: ParseResponse }>;
+
   let inputValue = $state('');
   let result = $state<ParseResponse | null>(null);
+  let ResultView = $state<ResultViewComponent | null>(null);
   let loading = $state(false);
+  let turnstileStarted = false;
+  let resultViewLoadPromise: Promise<void> | null = null;
+
+  function loadResultView() {
+    if (ResultView) return Promise.resolve();
+    if (!resultViewLoadPromise) {
+      resultViewLoadPromise = import('./components/ResultView.svelte')
+        .then((mod) => {
+          ResultView = mod.default;
+        })
+        .catch(() => {
+          resultViewLoadPromise = null;
+        });
+    }
+    return resultViewLoadPromise;
+  }
   let errorKey = $state<MessageKey | null>(null);
   let noticeKey = $state<MessageKey | null>(null);
   let requestSequence = 0;
@@ -162,19 +180,39 @@
   }
 
   function initialiseTurnstile() {
+    if (turnstileStarted) return;
+    turnstileStarted = true;
     void turnstileFlow.start();
   }
 
   onMount(() => {
-    initialiseTurnstile();
-    return () => turnstileThemeObserver?.disconnect();
+    // Defer Turnstile + ResultView warmup until idle so first paint & load stay snappy.
+    const schedule =
+      typeof requestIdleCallback === 'function'
+        ? (cb: () => void) => {
+            const id = requestIdleCallback(cb, { timeout: 1500 });
+            return () => cancelIdleCallback(id);
+          }
+        : (cb: () => void) => {
+            const id = setTimeout(cb, 800);
+            return () => clearTimeout(id);
+          };
+    const cancelIdle = schedule(() => {
+      initialiseTurnstile();
+      void loadResultView();
+    });
+    return () => {
+      cancelIdle();
+      turnstileThemeObserver?.disconnect();
+    };
   });
 
   async function executeParse(url: string, token?: string) {
     const sequence = ++requestSequence;
     loading = true;
+    void loadResultView();
     try {
-      const parsed = await parseTweet(url, token);
+      const [parsed] = await Promise.all([parseTweet(url, token), loadResultView()]);
       if (sequence !== requestSequence) return;
       result = parsed;
       await tick();
@@ -189,6 +227,7 @@
   }
 
   function submitParse(rawValue = inputValue) {
+    initialiseTurnstile();
     const url = rawValue.trim();
     errorKey = null;
     noticeKey = null;
@@ -306,6 +345,7 @@
         <div class="flex w-full flex-col overflow-hidden rounded-xl border border-control bg-card shadow-[var(--shadow-raised)] transition-colors focus-within:border-accent sm:h-14 sm:flex-row sm:items-stretch">
           <input
             bind:value={inputValue}
+            onfocus={initialiseTurnstile}
             onpaste={handlePaste}
             oninput={cancelStalePendingParse}
             type="text"
@@ -362,7 +402,7 @@
     <div bind:this={resultAnchor}>
       {#if loading}
         <SkeletonResult />
-      {:else if result}
+      {:else if result && ResultView}
         <ResultView {result} />
       {/if}
     </div>
