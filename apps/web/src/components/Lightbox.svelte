@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Download, X } from '@lucide/svelte';
+  import { Download, LoaderCircle, Sticker, X } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { formatDimensions } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
@@ -9,9 +9,11 @@
     images: ImageMedia[];
     index: number | null;
     close: () => void;
+    onMakeMeme?: (image: ImageMedia, index: number) => void;
+    sendingId?: string | null;
   }
 
-  let { images, index, close }: Props = $props();
+  let { images, index, close, onMakeMeme, sendingId = null }: Props = $props();
   let image = $derived(index === null ? undefined : images[index]);
   let dialogElement = $state<HTMLElement>();
   let closeButton = $state<HTMLButtonElement>();
@@ -59,7 +61,7 @@
   <div class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
     <button type="button" aria-label={t('lightbox.closePreview')} onclick={close} class="absolute inset-0 cursor-default bg-black/72"></button>
     <div
-      class="relative z-10 flex max-h-full w-full max-w-6xl min-w-0 flex-col border border-line bg-card"
+      class="relative z-10 flex max-h-full w-full max-w-6xl min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card shadow-[var(--shadow-raised)]"
       bind:this={dialogElement}
       role="dialog"
       aria-modal="true"
@@ -71,20 +73,34 @@
           IMG {index !== null ? String(index + 1).padStart(2, '0') : '—'} · {formatDimensions(image.width, image.height)}
         </div>
         <div class="flex shrink-0 items-center gap-2">
+          {#if onMakeMeme && index !== null}
+            <button
+              type="button"
+              disabled={sendingId !== null}
+              onclick={() => onMakeMeme(image, index)}
+              class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-strong px-3 text-xs font-semibold text-on-accent transition-[filter,scale] hover:brightness-110 active:scale-[0.96] disabled:cursor-wait disabled:opacity-60 sm:h-8"
+            >
+              {#if sendingId === image.id}
+                <LoaderCircle size={14} class="animate-spin" aria-hidden="true" /> {t('media.openingMeme')}
+              {:else}
+                <Sticker size={14} aria-hidden="true" /> {t('media.makeMeme')}
+              {/if}
+            </button>
+          {/if}
           <a
             href={image.downloadUrl}
-            class="inline-flex h-11 items-center gap-1.5 border border-line px-2.5 font-mono text-xs text-text hover:bg-code sm:h-8"
+            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-control px-2.5 text-xs font-medium text-text transition-[background-color,scale] hover:bg-code active:scale-[0.96] sm:h-8"
           >
-            <Download size={14} /><span class="sm:hidden">{t('media.original')}</span><span class="hidden sm:inline">{t('media.downloadOriginal')}</span>
+            <Download size={14} aria-hidden="true" /><span class="sm:hidden">{t('media.original')}</span><span class="hidden sm:inline">{t('media.downloadOriginal')}</span>
           </a>
           <button
             bind:this={closeButton}
             type="button"
             onclick={close}
             aria-label={t('lightbox.closePreview')}
-            class="inline-flex h-11 w-11 items-center justify-center border border-line text-text hover:bg-code sm:h-8 sm:w-8"
+            class="icon-btn"
           >
-            <X size={15} />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       </div>

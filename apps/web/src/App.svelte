@@ -7,6 +7,7 @@
   import ThemeToggle from './components/ThemeToggle.svelte';
   import { fetchPublicConfig, looksLikeTweetUrl, parseTweet } from './lib/api';
   import { errorKeyFromUnknown } from './lib/errors';
+  import { MEME4U_URL } from './lib/handoff';
   import { i18n, t, turnstileLanguage, type MessageKey } from './lib/i18n.svelte';
   import { TurnstileFlow, type TurnstileFailureKind, type TurnstilePhase } from './lib/turnstile-flow';
   import { loadTurnstileScript, type TurnstileApi } from './lib/turnstile';
@@ -264,17 +265,21 @@
 </script>
 
 <div class="flex min-h-dvh flex-col bg-bg text-text">
-  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:border focus:border-line focus:bg-card focus:px-3 focus:py-2 focus:text-text">{t('nav.skipToContent')}</a>
-  <header class="sticky top-0 z-30 h-14 border-b border-line bg-bg/92 backdrop-blur">
-    <div class="mx-auto flex h-full max-w-6xl items-center justify-between px-4 sm:px-5">
-      <a href="./" class="flex items-center gap-2.5 no-underline" aria-label={t('nav.home')}>
-        <span class="grid h-7 w-7 place-items-center border border-text bg-card font-mono text-sm font-bold leading-none text-accent-text">X</span>
-        <span class="text-[15px] font-semibold tracking-tight">Xgrab</span>
-      </a>
-      <div class="flex shrink-0 items-center gap-2">
-        <LocaleToggle />
-        <ThemeToggle />
-      </div>
+  <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-lg focus:border focus:border-control focus:bg-card focus:px-3 focus:py-2 focus:text-text">{t('nav.skipToContent')}</a>
+  <header class="sticky top-0 z-30 flex min-h-14 items-center gap-2 border-b border-line bg-card px-2 sm:px-4">
+    <a href="./" class="flex shrink-0 items-center gap-2 rounded-md no-underline" aria-label={t('nav.home')}>
+      <span class="grid h-7 w-7 place-items-center rounded-md bg-strong font-mono text-sm font-bold leading-none text-on-accent">X</span>
+      <span class="hidden text-[1.125rem] font-bold tracking-tight text-text min-[380px]:inline sm:text-[1.25rem]">Xgrab</span>
+    </a>
+
+    <nav class="tool-switcher ms-1 sm:ms-3" aria-label={t('nav.toolsSwitcher')}>
+      <a href="./" class="tool-tab" aria-current="page">Xgrab</a>
+      <a href={MEME4U_URL} class="tool-tab">meme4u</a>
+    </nav>
+
+    <div class="ms-auto flex shrink-0 items-center gap-0.5 sm:gap-1">
+      <LocaleToggle />
+      <ThemeToggle />
     </div>
   </header>
 
@@ -298,7 +303,7 @@
         }}
       >
         <label for="tweet-url" class="sr-only">{t('form.tweetUrl')}</label>
-        <div class="flex w-full flex-col overflow-hidden border border-line bg-card shadow-none transition-colors focus-within:border-accent sm:h-14 sm:flex-row sm:items-stretch">
+        <div class="flex w-full flex-col overflow-hidden rounded-xl border border-control bg-card shadow-[var(--shadow-raised)] transition-colors focus-within:border-accent sm:h-14 sm:flex-row sm:items-stretch">
           <input
             bind:value={inputValue}
             onpaste={handlePaste}
@@ -316,14 +321,14 @@
           />
           <div class="flex min-h-12 border-t border-line sm:h-full sm:min-h-0 sm:border-t-0">
             {#if inputValue}
-              <button type="button" onclick={clearInput} aria-label={t('action.clearInput')} class="grid min-h-12 w-12 min-w-11 place-items-center border-l border-line text-muted hover:bg-code hover:text-text sm:min-h-0 sm:w-11">
+              <button type="button" onclick={clearInput} aria-label={t('action.clearInput')} class="grid min-h-12 w-12 min-w-11 place-items-center border-l border-line text-muted transition-colors hover:bg-code hover:text-text sm:min-h-0 sm:w-11">
                 <X size={16} />
               </button>
             {/if}
-            <button type="button" onclick={pasteFromClipboard} aria-label={t('action.pasteLink')} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-line px-2 text-sm text-text hover:bg-code sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
+            <button type="button" onclick={pasteFromClipboard} aria-label={t('action.pasteLink')} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-line px-2 text-sm font-medium text-text transition-colors hover:bg-code sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
               <ClipboardPaste size={15} /> <span>{t('action.paste')}</span>
             </button>
-            <button type="submit" disabled={loading} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-strong bg-strong px-2 text-sm font-medium text-on-accent hover:brightness-110 disabled:cursor-wait disabled:opacity-60 sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
+            <button type="submit" disabled={loading} class="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 border-l border-strong bg-strong px-2 text-sm font-semibold text-on-accent transition-[filter,transform] hover:brightness-110 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60 sm:min-h-0 sm:w-24 sm:flex-none sm:px-0">
               <Search size={15} /> {loading ? t('action.parsing') : t('action.parse')}
             </button>
           </div>
@@ -347,7 +352,7 @@
           <p class="font-mono text-xs text-muted">{t('client.loadingDetails')}</p>
         {/if}
         {#if verificationPhase === 'error'}
-          <button type="button" onclick={retryVerification} class="mt-2 inline-flex min-h-9 items-center justify-center border border-line bg-card px-3 text-sm text-text transition-colors hover:bg-code">
+          <button type="button" onclick={retryVerification} class="mt-2 inline-flex min-h-9 items-center justify-center rounded-lg border border-control bg-card px-3 text-sm font-medium text-text transition-[background-color,scale] hover:bg-code active:scale-[0.96]">
             {t('verification.reload')}
           </button>
         {/if}

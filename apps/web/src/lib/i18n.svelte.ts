@@ -1,11 +1,13 @@
 export type Locale = 'en' | 'zh';
 
+const SHARED_STORAGE_KEY = 'tools37-locale';
 const STORAGE_KEY = 'xgrab-locale';
 
 const en = {
   'meta.title': 'Xgrab — Save X Media',
   'nav.skipToContent': 'Skip to content',
   'nav.home': 'Xgrab home',
+  'nav.toolsSwitcher': 'Switch tool',
   'locale.switchToChinese': 'Switch to Chinese',
   'locale.switchToEnglish': 'Switch to English',
   'theme.toLight': 'Switch to light mode',
@@ -62,6 +64,9 @@ const en = {
   'media.original': 'Original',
   'media.downloadOriginal': 'Download original',
   'media.originalImageAlt': 'Original post image',
+  'media.makeMeme': 'Make a meme',
+  'media.makeMemeAria': 'Open image {index} in meme4u',
+  'media.openingMeme': 'Opening…',
 
   'lightbox.closePreview': 'Close preview',
   'lightbox.originalPreview': 'Original image preview',
@@ -76,6 +81,9 @@ const en = {
   'gif.convert': 'Convert to real .gif',
   'gif.converting': 'Converting…',
   'gif.convertingDetail': 'The server is converting with the ffmpeg palette. This usually takes a few seconds.',
+  'gif.makeMeme': 'Make a meme',
+  'gif.preparingMeme': 'Preparing GIF…',
+  'handoff.failed': 'Could not send this media to meme4u. Download it and drop it into meme4u instead.',
 
   'footer.disclaimer': 'For personal backup of media from public posts only. Respect the original creators’ copyright and do not redistribute without permission. This site does not store media files and is not affiliated with X Corp.',
   'footer.github': 'Open-source repository / feedback',
@@ -104,6 +112,7 @@ const zh: Record<MessageKey, string> = {
   'meta.title': 'Xgrab — X 媒体保存',
   'nav.skipToContent': '跳到内容',
   'nav.home': 'Xgrab 首页',
+  'nav.toolsSwitcher': '切换工具',
   'locale.switchToChinese': '切换到中文',
   'locale.switchToEnglish': '切换到英文',
   'theme.toLight': '切换到浅色模式',
@@ -160,6 +169,9 @@ const zh: Record<MessageKey, string> = {
   'media.original': '原图',
   'media.downloadOriginal': '下载原图',
   'media.originalImageAlt': '推文原图',
+  'media.makeMeme': '做成梗图',
+  'media.makeMemeAria': '在 meme4u 中编辑第 {index} 张图片',
+  'media.openingMeme': '正在打开…',
 
   'lightbox.closePreview': '关闭预览',
   'lightbox.originalPreview': '原图预览',
@@ -174,6 +186,9 @@ const zh: Record<MessageKey, string> = {
   'gif.convert': '转为真 .gif',
   'gif.converting': '正在转码…',
   'gif.convertingDetail': '服务器正在用 ffmpeg 调色板转码，通常需要几秒。',
+  'gif.makeMeme': '做成梗图',
+  'gif.preparingMeme': '正在准备 GIF…',
+  'handoff.failed': '暂时无法发送到 meme4u，请先下载后拖入 meme4u 编辑。',
 
   'footer.disclaimer': '仅限个人备份公开推文内容。请尊重原作者版权，勿未经授权二次分发。本站不存储任何媒体文件，与 X Corp. 无关。',
   'footer.github': '开源仓库 / 反馈',
@@ -212,7 +227,8 @@ export function resolveLocale(storedValue: string | null | undefined, languages:
 
 function readStoredLocale(): string | null {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_KEY);
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(SHARED_STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY);
   } catch {
     return null;
   }
@@ -254,6 +270,7 @@ export function applyLocaleDocument(): void {
 export function setLocale(locale: Locale): void {
   i18n.locale = locale;
   try {
+    localStorage.setItem(SHARED_STORAGE_KEY, locale);
     localStorage.setItem(STORAGE_KEY, locale);
   } catch {
   }

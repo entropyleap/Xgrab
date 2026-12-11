@@ -22,7 +22,7 @@
 </script>
 
 <section class="mx-auto mt-6 w-full max-w-5xl px-4 pb-14 sm:mt-8 sm:px-5 sm:pb-16">
-  <div class="border border-line bg-card">
+  <div class="overflow-hidden rounded-2xl border border-line bg-card shadow-[var(--shadow-raised)]">
     <header class="border-b border-line p-4 sm:p-5">
       <div class="mb-4 flex items-start gap-3">
         {#if result.tweet.author.avatarUrl}
@@ -63,7 +63,7 @@
       </div>
 
       {#if result.media.length === 0}
-        <div class="border border-dashed border-line bg-bg px-4 py-8 text-center text-sm text-muted">
+        <div class="rounded-xl border border-dashed border-line bg-bg px-4 py-8 text-center text-sm text-muted">
           {t('result.emptyMedia')}
         </div>
       {:else}

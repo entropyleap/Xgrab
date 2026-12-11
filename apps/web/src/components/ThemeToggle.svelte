@@ -7,9 +7,18 @@
   let label = $derived(theme === 'dark' ? t('theme.toLight') : t('theme.toDark'));
 
   function toggleTheme() {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
     theme = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem('xgrab-theme', theme);
+    root.dataset.theme = theme;
+    try {
+      localStorage.setItem('tools37-theme', theme);
+      localStorage.setItem('xgrab-theme', theme);
+    } catch {
+      // Private mode: theme still applies for this visit.
+    }
+    void root.offsetHeight;
+    requestAnimationFrame(() => root.classList.remove('theme-switching'));
   }
 </script>
 
@@ -18,11 +27,11 @@
   onclick={toggleTheme}
   aria-label={label}
   title={label}
-  class="inline-flex h-11 w-11 items-center justify-center border border-line bg-card text-text transition-colors hover:bg-code sm:h-9 sm:w-9"
+  class="icon-btn max-sm:size-8"
 >
   {#if theme === 'dark'}
-    <Sun size={16} strokeWidth={1.8} />
+    <Sun size={18} strokeWidth={2} aria-hidden="true" />
   {:else}
-    <Moon size={16} strokeWidth={1.8} />
+    <Moon size={18} strokeWidth={2} aria-hidden="true" />
   {/if}
 </button>

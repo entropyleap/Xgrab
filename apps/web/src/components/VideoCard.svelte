@@ -14,7 +14,7 @@
   let variant = $derived(media.variants[selectedIndex] ?? media.variants[0]);
 </script>
 
-<article class="overflow-hidden border border-line bg-card">
+<article class="overflow-hidden rounded-xl border border-line bg-card">
   <div class="flex h-11 items-center justify-between border-b border-line px-3">
     <div class="font-mono text-[11px] font-semibold tracking-[0.08em] text-accent-text">MP4 · VID {String(index + 1).padStart(2, '0')}</div>
     <div class="font-mono text-[11px] tabular-nums text-muted">{formatDuration(media.durationMs)}</div>
@@ -42,7 +42,7 @@
           type="button"
           onclick={() => (selectedIndex = itemIndex)}
           aria-pressed={selectedIndex === itemIndex}
-          class="min-h-11 flex-1 border px-2.5 py-2 font-mono text-[11px] tabular-nums transition-colors sm:min-h-0 sm:flex-none sm:px-2 sm:py-1 {selectedIndex === itemIndex
+          class="min-h-10 flex-1 rounded-lg border px-2.5 py-2 font-mono text-[11px] tabular-nums transition-colors sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1 {selectedIndex === itemIndex
             ? 'border-accent bg-accent text-on-accent'
             : 'border-line bg-card text-muted hover:bg-code hover:text-text'}"
         >
@@ -56,7 +56,7 @@
         {formatDimensions(variant?.width, variant?.height)} · {formatBitrate(variant?.bitrate)} · {formatDuration(media.durationMs)}
       </div>
       {#if variant}
-        <a href={variant.downloadUrl} class="inline-flex h-11 items-center justify-center gap-1.5 border border-strong bg-strong px-3 text-sm font-medium text-on-accent hover:brightness-110 sm:h-9 sm:w-auto">
+        <a href={variant.downloadUrl} class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-strong bg-strong px-3 text-sm font-semibold text-on-accent transition-[filter,scale] hover:brightness-110 active:scale-[0.96] sm:h-9 sm:w-auto">
           <Download size={15} /> {t('video.downloadQuality')}
         </a>
       {/if}
