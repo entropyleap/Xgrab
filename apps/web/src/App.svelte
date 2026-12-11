@@ -186,23 +186,19 @@
   }
 
   onMount(() => {
-    // Defer Turnstile + ResultView warmup until idle so first paint & load stay snappy.
-    const schedule =
-      typeof requestIdleCallback === 'function'
-        ? (cb: () => void) => {
-            const id = requestIdleCallback(cb, { timeout: 1500 });
-            return () => cancelIdleCallback(id);
-          }
-        : (cb: () => void) => {
-            const id = setTimeout(cb, 800);
-            return () => clearTimeout(id);
-          };
-    const cancelIdle = schedule(() => {
-      initialiseTurnstile();
-      void loadResultView();
-    });
+    // Wait until after window.load (unless user interacts earlier) so Turnstile/ResultView never hold the tab spinner.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armWarmup = () => {
+      timer = setTimeout(() => {
+        initialiseTurnstile();
+        void loadResultView();
+      }, 1500);
+    };
+    if (document.readyState === 'complete') armWarmup();
+    else window.addEventListener('load', armWarmup, { once: true });
     return () => {
-      cancelIdle();
+      window.removeEventListener('load', armWarmup);
+      if (timer !== undefined) clearTimeout(timer);
       turnstileThemeObserver?.disconnect();
     };
   });

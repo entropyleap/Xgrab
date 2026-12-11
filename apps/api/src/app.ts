@@ -213,8 +213,8 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
 
   if (staticRoot && existsSync(staticRoot)) {
     const htmlCacheHeaders = {
-      'cache-control': 'public, max-age=60, stale-while-revalidate=300',
-      'cdn-cache-control': 'public, max-age=60, stale-while-revalidate=300',
+      'cache-control': 'public, max-age=60, stale-while-revalidate=3600',
+      'cdn-cache-control': 'public, max-age=600, stale-while-revalidate=3600',
     };
     const serveIndexHtml = (c: Context) => {
       c.header('cache-control', htmlCacheHeaders['cache-control']);
