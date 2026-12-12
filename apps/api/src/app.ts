@@ -236,6 +236,13 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
       }
     });
 
+    app.use('/og-image.png', async (c, next) => {
+      await next();
+      if (c.res.status === 200) {
+        c.header('cache-control', 'public, max-age=86400');
+      }
+    });
+
     if (injectedIndexHtml) {
       app.get('/', serveIndexHtml);
       app.get('/index.html', serveIndexHtml);
