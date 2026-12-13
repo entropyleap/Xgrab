@@ -8,6 +8,7 @@ import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import type { AppConfig } from './config.js';
 import { TtlCache } from './lib/cache.js';
+import { crossSiteGuard } from './lib/cross-site.js';
 import { HttpError, isHttpError } from './lib/errors.js';
 import { FixedWindowRateLimiter } from './lib/rate-limit.js';
 import { buildContentSecurityPolicy, inlineScriptCspHashes, PERMISSIONS_POLICY } from './lib/security-headers.js';
@@ -97,6 +98,7 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
   const scriptHashes = injectedIndexHtml ? inlineScriptCspHashes(injectedIndexHtml) : [];
 
   app.use('*', securityHeaders(scriptHashes));
+  app.use('/api/*', crossSiteGuard(config.allowedOrigins));
   app.use(
     '/api/*',
     bodyLimit({

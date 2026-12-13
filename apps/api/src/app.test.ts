@@ -144,6 +144,35 @@ describe('Xgrab API routes', () => {
     expect((await postParse(app, undefined, { 'x-forwarded-for': '203.0.113.11' })).status).toBe(429);
   });
 
+  it('rejects cross-site and non-JSON parse POSTs before any upstream call', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(syndicationPayload()));
+    const app = createApp({ config: config(), fetchFn: fetchMock as typeof fetch });
+
+    const textPlain = await postParse(app, undefined, { 'content-type': 'text/plain', origin: 'https://evil.example' });
+    expect([403, 415]).toContain(textPlain.status);
+    const foreignJson = await postParse(app, undefined, { origin: 'https://evil.example' });
+    expect(foreignJson.status).toBe(403);
+    expect(((await foreignJson.json()) as { error: { code: string } }).error.code).toBe('CROSS_SITE_REQUEST');
+    const nullOrigin = await postParse(app, undefined, { origin: 'null' });
+    expect(nullOrigin.status).toBe(403);
+    const sameOriginPlain = await postParse(app, undefined, { 'content-type': 'text/plain', origin: 'http://xgrab.test' });
+    expect(sameOriginPlain.status).toBe(415);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still serves same-origin JSON, no-Origin JSON, and configured ALLOWED_ORIGINS', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(syndicationPayload()));
+    const app = createApp({
+      config: config({ allowedOrigins: ['https://tools.example.com'] }),
+      fetchFn: fetchMock as typeof fetch,
+    });
+
+    expect((await postParse(app, undefined, { origin: 'http://xgrab.test' })).status).toBe(200);
+    expect((await postParse(app)).status).toBe(200);
+    expect((await postParse(app, undefined, { origin: 'https://tools.example.com' })).status).toBe(200);
+    expect((await postParse(app, undefined, { 'content-type': 'application/json; charset=utf-8' })).status).toBe(200);
+  });
+
   it('limits oversized parse request bodies', async () => {
     const app = createApp({ config: config(), fetchFn: vi.fn() as typeof fetch });
     const response = await app.request('http://xgrab.test/api/parse', {
