@@ -129,6 +129,19 @@ function normalizeSingleVariantUrl(rawUrl: string | undefined, fallbackWidth?: n
   ];
 }
 
+const SCREEN_NAME_PATTERN = /^[A-Za-z0-9_]{1,15}$/;
+
+/** Upstream text is never trusted to build a URL: only a real X handle may appear in the canonical link. */
+function validScreenName(value: string | undefined): string | undefined {
+  return value !== undefined && SCREEN_NAME_PATTERN.test(value) ? value : undefined;
+}
+
+/** The tweet id is whatever the user asked for. An upstream that answers with another id is rejected so the next source is tried. */
+function requireRequestedId(upstreamId: string | undefined, requestedId: string, source: string): string {
+  if (upstreamId !== undefined && upstreamId !== requestedId) throw new Error(`${source}: response id does not match the requested tweet`);
+  return requestedId;
+}
+
 function canonicalTweetUrl(screenName: string | undefined, id: string): string {
   return screenName ? `https://x.com/${screenName}/status/${id}` : `https://x.com/i/web/status/${id}`;
 }
@@ -161,10 +174,11 @@ function baseTweet(input: {
   views?: unknown;
   media: NormalizedMedia[];
 }): NormalizedTweet {
-  const screenName = input.screenName ?? 'unknown';
+  const handle = validScreenName(input.screenName);
+  const screenName = handle ?? 'unknown';
   return {
     id: input.id,
-    url: canonicalTweetUrl(input.screenName, input.id),
+    url: canonicalTweetUrl(handle, input.id),
     text: asString(input.text) ?? '',
     createdAt: asString(input.createdAt),
     lang: asString(input.lang),
@@ -188,7 +202,7 @@ export function normalizeSyndicationTweet(data: unknown, fallbackId: string): No
   if (!tweet || Object.keys(tweet).length === 0) throw new Error('syndication: empty response');
   if (tweet.__typename === 'TweetTombstone') throw new Error('syndication: tweet tombstone');
 
-  const id = asString(tweet.id_str) ?? fallbackId;
+  const id = requireRequestedId(asString(tweet.id_str), fallbackId, 'syndication');
   const user = asRecord(tweet.user) ?? {};
   const screenName = asString(user.screen_name);
   const media: NormalizedMedia[] = [];
@@ -349,7 +363,7 @@ export function normalizeFxTweet(data: unknown, fallbackId: string): NormalizedT
   if (code !== undefined && code !== 200) throw new Error(`fxtwitter: upstream code ${code}`);
 
   const root = asRecord(payload.status) ?? asRecord(payload.tweet) ?? payload;
-  const id = asString(root.id) ?? fallbackId;
+  const id = requireRequestedId(asString(root.id), fallbackId, 'fxtwitter');
   if (asString(root.type) === 'tombstone' || asString(root.type) === 'unavailable') {
     throw new Error('fxtwitter: tweet unavailable');
   }
@@ -375,7 +389,7 @@ export function normalizeFxTweet(data: unknown, fallbackId: string): NormalizedT
 export function normalizeVxTweet(data: unknown, fallbackId: string): NormalizedTweet {
   const root = asRecord(data);
   if (!root) throw new Error('vxtwitter: invalid response');
-  const id = firstString(root.tweetID, root.id) ?? fallbackId;
+  const id = requireRequestedId(firstString(root.tweetID, root.id), fallbackId, 'vxtwitter');
   const media: NormalizedMedia[] = [];
 
   for (const [index, rawItem] of asArray(root.media_extended).entries()) {

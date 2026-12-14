@@ -188,6 +188,46 @@ describe('tweet normalization', () => {
     }
   });
 
+  it('never puts a non-handle upstream screen name into tweet.url or author.screenName', () => {
+    const hostile = ['evil.com/x?', 'a/b', 'a b', '../x', 'abcdefghijklmnopq', '', 'x@y', 'name\u0000', 'é'];
+    for (const screenName of hostile) {
+      const syndication = normalizeSyndicationTweet({ id_str: '123', user: { screen_name: screenName } }, '123');
+      const fx = normalizeFxTweet({ code: 200, status: { id: '123', author: { screen_name: screenName } } }, '123');
+      const vx = normalizeVxTweet({ tweetID: '123', user_screen_name: screenName }, '123');
+      for (const tweet of [syndication, fx, vx]) {
+        expect(tweet.url, `screen name ${JSON.stringify(screenName)}`).toBe('https://x.com/i/web/status/123');
+        expect(tweet.author.screenName).toBe('unknown');
+      }
+    }
+    expect(normalizeFxTweet({ code: 200, status: { id: '123', author: { screen_name: 'A_b9' } } }, '123').url).toBe(
+      'https://x.com/A_b9/status/123',
+    );
+  });
+
+  it('rejects an upstream response whose id differs from the requested id, and keeps the requested id otherwise', () => {
+    expect(() => normalizeSyndicationTweet({ id_str: '999', user: { screen_name: 'example' } }, '123')).toThrow(/does not match/);
+    expect(() => normalizeFxTweet({ code: 200, status: { id: '999', author: { screen_name: 'example' } } }, '123')).toThrow(/does not match/);
+    expect(() => normalizeVxTweet({ tweetID: '999', user_screen_name: 'example' }, '123')).toThrow(/does not match/);
+    expect(normalizeFxTweet({ code: 200, status: { author: { screen_name: 'example' } } }, '123').id).toBe('123');
+  });
+
+  it('moves on to the next upstream when one answers with another tweet id, and fails when all do', async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith('https://cdn.syndication.twimg.com/')) return jsonResponse({ id_str: '999', text: 'wrong', user: { screen_name: 'wrong' } });
+      if (url.startsWith('https://api.fxtwitter.com/')) {
+        return jsonResponse({ code: 200, status: { id: '123', text: 'right', author: { screen_name: 'right' } } });
+      }
+      throw new Error('unexpected fetch');
+    });
+    const tweet = await resolveTweet('123', fetchMock as typeof fetch);
+    expect(tweet.author.screenName).toBe('right');
+    expect(tweet.id).toBe('123');
+
+    const allWrong = vi.fn(async () => jsonResponse({ code: 200, id_str: '999', tweetID: '999', status: { id: '999' } }));
+    await expect(resolveTweet('123', allWrong as typeof fetch)).rejects.toThrow();
+  });
+
   it('falls back from syndication to FxTwitter when the primary source fails', async () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
