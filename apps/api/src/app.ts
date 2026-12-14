@@ -252,6 +252,15 @@ export function createApp({ config, fetchFn = fetch, staticRoot }: CreateAppOpti
     }
 
     app.use('/*', serveStatic({ root: staticRoot }));
+    // A missing file must be a real 404. Answering with the SPA shell turns a stale hashed asset into a cached "200 HTML".
+    app.get('*', (c, next) => {
+      const path = c.req.path;
+      if (path.startsWith('/assets/') || /\.[A-Za-z0-9]+$/.test(path)) {
+        c.header('cache-control', 'no-store');
+        return errorResponse(c, 404, 'NOT_FOUND', '资源不存在');
+      }
+      return next();
+    });
     if (injectedIndexHtml) {
       app.get('*', serveIndexHtml);
     } else {

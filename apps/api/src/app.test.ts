@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -252,6 +252,35 @@ describe('Xgrab API routes', () => {
       expect(csp).toContain("object-src 'none'");
       expect(csp).toContain("frame-ancestors 'none'");
       expect(response.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=(), payment=()');
+    } finally {
+      rmSync(staticRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('returns 404 for missing static files instead of the SPA shell, and caches only real assets', async () => {
+    const staticRoot = mkdtempSync(join(tmpdir(), 'xgrab-static-'));
+    try {
+      mkdirSync(join(staticRoot, 'assets'));
+      writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><html><head></head><body><div id="app"></div></body></html>');
+      writeFileSync(join(staticRoot, 'assets', 'app-abc123.js'), 'console.log(1);');
+      const app = createApp({ config: config(), fetchFn: vi.fn() as typeof fetch, staticRoot });
+
+      const real = await app.request('http://xgrab.test/assets/app-abc123.js');
+      expect(real.status).toBe(200);
+      expect(real.headers.get('cache-control')).toContain('immutable');
+
+      for (const path of ['/assets/app-deadbeef.js', '/assets/missing.css', '/assets/', '/missing.js', '/favicon.ico']) {
+        const response = await app.request('http://xgrab.test' + path);
+        expect(response.status, path).toBe(404);
+        expect(response.headers.get('content-type') ?? '', path).not.toContain('text/html');
+        expect(response.headers.get('cache-control') ?? '', path).not.toContain('immutable');
+      }
+
+      for (const path of ['/', '/some-user/status/123', '/deep/link']) {
+        const response = await app.request('http://xgrab.test' + path);
+        expect(response.status, path).toBe(200);
+        expect(await response.text(), path).toContain('<div id="app">');
+      }
     } finally {
       rmSync(staticRoot, { recursive: true, force: true });
     }
