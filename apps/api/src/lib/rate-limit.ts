@@ -24,14 +24,7 @@ export class FixedWindowRateLimiter {
 
     let bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
-      if (!bucket && this.buckets.size >= this.maxBuckets) {
-        return {
-          allowed: false,
-          remaining: 0,
-          resetAt: now + windowMs,
-          retryAfterSeconds: Math.ceil(windowMs / 1000),
-        };
-      }
+      if (!bucket) this.evictOldestIfFull();
       bucket = { count: 0, resetAt: now + windowMs };
       this.buckets.set(key, bucket);
     }
@@ -44,6 +37,15 @@ export class FixedWindowRateLimiter {
       resetAt: bucket.resetAt,
       retryAfterSeconds: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)),
     };
+  }
+
+  /** Expired buckets are already gone; a full table of live buckets drops its oldest entry instead of refusing newcomers. */
+  private evictOldestIfFull(): void {
+    while (this.buckets.size >= this.maxBuckets) {
+      const oldest = this.buckets.keys().next();
+      if (oldest.done) return;
+      this.buckets.delete(oldest.value);
+    }
   }
 
   private pruneExpired(now: number): void {
