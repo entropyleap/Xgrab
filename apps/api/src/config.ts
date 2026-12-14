@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { parseAllowedOrigins } from './lib/cross-site.js';
 
 export interface AppConfig {
   nodeEnv: string;
@@ -7,6 +8,7 @@ export interface AppConfig {
   signingSecret: string;
   ephemeralSigningSecret: boolean;
   trustedIpHeader?: string;
+  allowedOrigins?: string[];
   turnstileSiteKey?: string;
   turnstileSecretKey?: string;
   maxGifConcurrency: number;
@@ -54,6 +56,7 @@ export function loadConfig(env: Env = process.env): AppConfig {
     signingSecret: configuredSecret || randomBytes(32).toString('hex'),
     ephemeralSigningSecret,
     trustedIpHeader: env.TRUSTED_IP_HEADER?.trim().toLowerCase() || undefined,
+    allowedOrigins: parseAllowedOrigins(env.ALLOWED_ORIGINS),
     turnstileSiteKey: env.TURNSTILE_SITE_KEY?.trim() || undefined,
     turnstileSecretKey: env.TURNSTILE_SECRET_KEY?.trim() || undefined,
     maxGifConcurrency: positiveInteger(env, 'MAX_GIF_CONCURRENCY', 2),
