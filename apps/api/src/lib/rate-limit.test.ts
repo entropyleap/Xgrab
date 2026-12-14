@@ -22,9 +22,22 @@ describe('FixedWindowRateLimiter', () => {
     expect(limiter.consume('parse:ip', 1, 60_000).allowed).toBe(true);
   });
 
-  it('fails closed for new buckets when the bucket map is full', () => {
-    const limiter = new FixedWindowRateLimiter(1, () => 10_000);
+  it('admits new keys when the table is full by evicting the oldest bucket, never beyond maxBuckets', () => {
+    const limiter = new FixedWindowRateLimiter(2, () => 10_000);
     expect(limiter.consume('a', 1, 60_000).allowed).toBe(true);
+    expect(limiter.consume('b', 1, 60_000).allowed).toBe(true);
+    expect(limiter.consume('c', 1, 60_000).allowed).toBe(true);
+    expect(limiter.size).toBe(2);
     expect(limiter.consume('b', 1, 60_000).allowed).toBe(false);
+    expect(limiter.consume('a', 1, 60_000).allowed).toBe(true);
+    expect(limiter.size).toBe(2);
+  });
+
+  it('still admits a flood of distinct keys while keeping the table bounded', () => {
+    const limiter = new FixedWindowRateLimiter(50, () => 10_000);
+    for (let i = 0; i < 500; i += 1) {
+      expect(limiter.consume(`parse:ip${i}`, 30, 60_000).allowed).toBe(true);
+    }
+    expect(limiter.size).toBe(50);
   });
 });

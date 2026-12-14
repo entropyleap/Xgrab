@@ -8,6 +8,7 @@ import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
 import type { AppConfig } from './config.js';
 import { TtlCache } from './lib/cache.js';
+import { rateLimitIdentity } from './lib/client-ip.js';
 import { crossSiteGuard } from './lib/cross-site.js';
 import { HttpError, isHttpError } from './lib/errors.js';
 import { FixedWindowRateLimiter } from './lib/rate-limit.js';
@@ -58,7 +59,7 @@ function rateLimitMiddleware(input: {
 }) {
   return createMiddleware(async (c, next) => {
     const ip = resolveClientIp(c, input.trustedIpHeader);
-    const result = input.limiter.consume(`${input.namespace}:${ip}`, input.limit, input.windowMs);
+    const result = input.limiter.consume(`${input.namespace}:${rateLimitIdentity(ip)}`, input.limit, input.windowMs);
     c.header('x-ratelimit-limit', String(input.limit));
     c.header('x-ratelimit-remaining', String(result.remaining));
     c.header('x-ratelimit-reset', String(Math.ceil(result.resetAt / 1000)));

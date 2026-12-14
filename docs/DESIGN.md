@@ -80,7 +80,7 @@ Xgrab 是一个自托管的 X (Twitter) 媒体保存网站：用户粘贴公开�
 
 ### 5.4 限流与缓存
 
-- 固定窗口计数器按 `namespace:ip` 分桶；parse / download / gif 独立限额；桶数量硬上限 10000，超限时惰性过期并淘汰最旧桶，防随机 IP 撑爆内存
+- 固定窗口计数器按 `namespace:ip` 分桶；parse / download / gif 独立限额；桶数量硬上限 10000，超限时惰性过期并淘汰最旧桶，防随机 IP 撑爆内存；IPv6 客户端按 /64 归一（IPv4-mapped 还原为 IPv4），避免轮换同一前缀内的地址绕过限流
 - 默认：parse 30 次/分钟，download 120 次/分钟，gif 4 次/分钟；生产可经环境变量收紧
 - 反向代理下通过 `TRUSTED_IP_HEADER` 指定可信客户端 IP 头；未指定时使用 Node socket 地址，不盲信可伪造的 `x-forwarded-for`
 - 解析 TTL 缓存默认 5 分钟、最多 500 条，采用惰性过期 + LRU-ish 淘汰，防内存泄漏

@@ -136,6 +136,18 @@ describe('Xgrab API routes', () => {
     expect((await postParse(app, undefined, { 'x-real-ip': '203.0.113.10' })).status).toBe(429);
   });
 
+  it('rate limits all addresses of one IPv6 /64 together but not different /64s', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(syndicationPayload()));
+    const app = createApp({
+      config: config({ rateLimitParsePerMinute: 1, trustedIpHeader: 'x-real-ip' }),
+      fetchFn: fetchMock as typeof fetch,
+    });
+
+    expect((await postParse(app, undefined, { 'x-real-ip': '2001:db8:1:2::1' })).status).toBe(200);
+    expect((await postParse(app, undefined, { 'x-real-ip': '2001:db8:1:2:dead:beef:0:1' })).status).toBe(429);
+    expect((await postParse(app, undefined, { 'x-real-ip': '2001:db8:1:3::1' })).status).toBe(200);
+  });
+
   it('ignores spoofable forwarded IP headers when no trusted header is configured', async () => {
     const fetchMock = vi.fn(async () => jsonResponse(syndicationPayload()));
     const app = createApp({ config: config({ rateLimitParsePerMinute: 1 }), fetchFn: fetchMock as typeof fetch });
