@@ -9,31 +9,86 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: deploy-xgrab-main
   cancel-in-progress: false
 
 jobs:
+  # Manual runs may not skip CI: the dispatched commit must be on main and its latest CI run must have succeeded.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+      deploy: ${{ steps.pick.outputs.deploy }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DISPATCH_SHA: ${{ github.sha }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_run" ]; then
+            if [ "$RUN_CONCLUSION" = "success" ] && [ "$RUN_BRANCH" = "main" ] && [ "$RUN_EVENT" = "push" ]; then
+              echo "sha=$RUN_SHA" >> "$GITHUB_OUTPUT"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "CI did not succeed on a push to main; nothing to deploy."
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Manual deploys are only allowed from main (got $REF)."
+            exit 1
+          fi
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DISPATCH_SHA&branch=main&per_page=20" \
+            --jq '[.workflow_runs[] | select(.event == "push")] | sort_by(.created_at) | last | "\(.status) \(.conclusion)"')
+          echo "Latest CI run for $DISPATCH_SHA on main: ${latest:-none}"
+          if [ "$latest" != "completed success" ]; then
+            echo "::error::CI has not succeeded for $DISPATCH_SHA on main; refusing to deploy."
+            exit 1
+          fi
+          echo "sha=$DISPATCH_SHA" >> "$GITHUB_OUTPUT"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+
   deploy:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      VPS_HOST: ${{ secrets.VPS_HOST }}
-      VPS_USER: ${{ secrets.VPS_USER }}
+      SSH_OPTS: -i /home/runner/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
 
-      - name: Sync code to VPS
+      - name: Check deploy secrets
         env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
           VPS_DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_KNOWN_HOSTS" ] || [ -z "$VPS_DEPLOY_KEY" ]; then
-            echo "VPS_HOST, VPS_USER, VPS_KNOWN_HOSTS and VPS_DEPLOY_KEY must be set. VPS_USER is a non-root deploy user."
+          set -euo pipefail
+          test -n "$VPS_HOST" || { echo "::error::secret VPS_HOST is not set"; exit 1; }
+          test -n "$VPS_DEPLOY_KEY" || { echo "::error::secret VPS_DEPLOY_KEY is not set"; exit 1; }
+          test -n "$VPS_KNOWN_HOSTS" || { echo "::error::secret VPS_KNOWN_HOSTS is not set (pinned host keys are required)"; exit 1; }
+          if ! [[ "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+            echo "::error::secret VPS_USER must be set to a non-root deploy user name"
+            exit 1
+          fi
+          if [ "$VPS_USER" = "root" ]; then
+            echo "::error::secret VPS_USER must not be root; deploy as a non-root user"
             exit 1
           fi
           mkdir -p ~/.ssh
@@ -41,6 +96,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
+
+      - name: Sync code to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
           rsync -az --delete \
             --exclude='.git' \
             --exclude='node_modules' \
@@ -49,16 +111,27 @@ jobs:
             --exclude='.env' \
             --exclude='.env.*' \
             --exclude='docs/OPS.md' \
-            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts" \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes" \
             "$GITHUB_WORKSPACE/" "${VPS_USER}@${VPS_HOST}:/opt/xgrab/"
 
       - name: Rebuild and restart Xgrab
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" "${VPS_USER}@${VPS_HOST}" \
+          set -euo pipefail
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
             "cd /opt/xgrab && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build"
 
       - name: Container health check
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          sleep 5
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" "${VPS_USER}@${VPS_HOST}" \
-            "curl -sf http://127.0.0.1:8788/api/health -o /dev/null"
+          set -euo pipefail
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
+            'for i in $(seq 1 20); do curl -sf http://127.0.0.1:8788/api/health -o /dev/null && exit 0; sleep 3; done; echo "health check failed"; docker logs --tail 50 xgrab || true; exit 1'
+
+      - name: Remove deploy key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
