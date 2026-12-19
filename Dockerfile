@@ -12,6 +12,7 @@ COPY apps ./apps
 RUN pnpm build
 
 FROM node:24-bookworm-slim AS runtime
+LABEL org.opencontainers.image.source="https://github.com/entropyleap/Xgrab"
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*

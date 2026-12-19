@@ -8,10 +8,13 @@ x-default-logging: &default-logging
 
 services:
   xgrab:
-    build: .
-    image: xgrab:latest
+    image: ${XGRAB_IMAGE:-ghcr.io/entropyleap/xgrab:latest}
     container_name: xgrab
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      # GIF 转码只在 /tmp 写输入、调色板和输出；128m 覆盖两轮并发转码的上限组合。
+      - /tmp:rw,noexec,nosuid,size=128m
     ports:
       - "127.0.0.1:8788:8788"
     env_file:

@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   actions: read
+  packages: write
 
 concurrency:
   group: deploy-xgrab-main
@@ -67,6 +68,7 @@ jobs:
     timeout-minutes: 25
     env:
       SSH_OPTS: -i /home/runner/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,40 +99,126 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Sync code to VPS
+      - name: Prepare image coordinates
+        env:
+          DEPLOY_SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          set -euo pipefail
+          short_sha=$(printf '%s' "$DEPLOY_SHA" | cut -c1-12)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "SHORT_SHA=$short_sha" >> "$GITHUB_ENV"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "DEPLOY_IMAGE=$image:sha-$short_sha" >> "$GITHUB_ENV"
+          echo "REMOTE_DOCKER_CONFIG=/tmp/xgrab-ghcr-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+
+      - name: Build and push GHCR image
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$DEPLOY_IMAGE" .
+          if ! docker push "$DEPLOY_IMAGE"; then
+            echo "First GHCR push failed; retrying once in case this is the initial package bootstrap."
+            sleep 5
+            docker push "$DEPLOY_IMAGE"
+          fi
+
+      - name: Sync compose file to VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail
-          rsync -az --delete \
-            --exclude='.git' \
-            --exclude='node_modules' \
-            --exclude='dist' \
-            --exclude='coverage' \
-            --exclude='.env' \
-            --exclude='.env.*' \
-            --exclude='docs/OPS.md' \
+          rsync -az \
             -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes" \
-            "$GITHUB_WORKSPACE/" "${VPS_USER}@${VPS_HOST}:/opt/xgrab/"
+            "$GITHUB_WORKSPACE/docker-compose.prod.yml" \
+            "${VPS_USER}@${VPS_HOST}:/opt/xgrab/docker-compose.prod.yml"
 
-      - name: Rebuild and restart Xgrab
+      - name: Pull image on VPS with temporary GHCR auth
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail
           ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
-            "cd /opt/xgrab && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build"
+            "mkdir -p '$REMOTE_DOCKER_CONFIG' && chmod 700 '$REMOTE_DOCKER_CONFIG'"
+          printf '%s' "$GHCR_TOKEN" | ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
+            "DOCKER_CONFIG='$REMOTE_DOCKER_CONFIG' docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
+            "cd /opt/xgrab && DOCKER_CONFIG='$REMOTE_DOCKER_CONFIG' XGRAB_IMAGE='$DEPLOY_IMAGE' docker compose --env-file .env.production -f docker-compose.prod.yml pull"
+
+      - name: Restart Xgrab with pinned image
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
+            "cd /opt/xgrab && XGRAB_IMAGE='$DEPLOY_IMAGE' docker compose --env-file .env.production -f docker-compose.prod.yml up -d"
 
       - name: Container health check
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          set -euo pipefail
           ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
             'for i in $(seq 1 20); do curl -sf http://127.0.0.1:8788/api/health -o /dev/null && exit 0; sleep 3; done; echo "health check failed"; docker logs --tail 50 xgrab || true; exit 1'
+
+      - name: Mark image as latest after health check
+        run: |
+          set -euo pipefail
+          docker tag "$DEPLOY_IMAGE" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+
+      - name: Prune old VPS image tags
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" bash -s -- "$IMAGE" "$DEPLOY_IMAGE" <<'REMOTE_PRUNE'
+          set -euo pipefail
+          repo="$1"
+          current="$2"
+          old_tags=$(docker images "$repo" --format '{{.Repository}}:{{.Tag}}' \
+            | grep ':sha-' \
+            | awk -v current="$current" 'NR > 5 && $0 != current { print }' || true)
+          if [ -n "$old_tags" ]; then
+            printf '%s\n' "$old_tags" | xargs -r docker rmi >/dev/null 2>&1 || true
+          fi
+          echo "vps_image_retention=keep_5_sha_tags"
+          REMOTE_PRUNE
+
+      - name: Prune old GHCR versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          package="${GITHUB_REPOSITORY#*/}"
+          package="${package,,}"
+          endpoint="users/$owner/packages/container/$package/versions"
+          if ! ids=$(gh api "$endpoint?per_page=100" --jq 'sort_by(.created_at) | reverse | .[5:] | .[].id' 2>/tmp/xgrab-ghcr-prune.err); then
+            echo "::warning::Unable to list GHCR package versions for retention cleanup: $(cat /tmp/xgrab-ghcr-prune.err)"
+            exit 0
+          fi
+          for id in $ids; do
+            if ! gh api --method DELETE "$endpoint/$id" >/dev/null 2>/tmp/xgrab-ghcr-delete.err; then
+              echo "::warning::Unable to delete old GHCR version $id: $(cat /tmp/xgrab-ghcr-delete.err)"
+            fi
+          done
+          echo "ghcr_image_retention=keep_5_recent_versions"
+
+      - name: Remove temporary GHCR auth
+        if: always()
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REMOTE_DOCKER_CONFIG:-}" ] || [ ! -f ~/.ssh/deploy_key ]; then
+            exit 0
+          fi
+          ssh $SSH_OPTS "${VPS_USER}@${VPS_HOST}" \
+            "rm -f '$REMOTE_DOCKER_CONFIG/config.json'; rmdir '$REMOTE_DOCKER_CONFIG' 2>/dev/null || true" || true
 
       - name: Remove deploy key
         if: always()
